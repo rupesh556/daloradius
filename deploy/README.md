@@ -162,5 +162,8 @@ cd backend && pip install -r requirements-dev.txt && pytest
 cd frontend && npm ci && npm run build
 ```
 
+Building needs Node 22, which Ubuntu 24.04 does not have, so `frontend/dist` is
+kept in the repository. Build and commit it after every change to the panel.
+
 Tests need PostgreSQL, and wipe the database in `TEST_DATABASE_URL`. The login
 tests also need `freeradius`, `freeradius-rest` and `eapoltest`.

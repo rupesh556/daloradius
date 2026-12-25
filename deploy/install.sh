@@ -7,19 +7,20 @@
 set -euo pipefail
 role=${1:-}; name=${WM_NAME:-wifi.office.local}
 [[ $role =~ ^(main|radius2|gateway)$ ]] || { sed -n '3,6p' "$0"; exit 1; }
+. /etc/os-release; [[ $VERSION_ID == 24.04 ]] || { echo "This needs Ubuntu 24.04, but this is $PRETTY_NAME"; exit 1; }
 [[ $EUID -eq 0 ]] || { echo "Run as root"; exit 1; }
 src=$(cd "$(dirname "$0")/.." && pwd); app=/opt/wifi-manager; etc=/etc/wifi-manager
 export DEBIAN_FRONTEND=noninteractive
 
 pk=(python3-venv openssl rsync)
-[[ $role == main ]] && pk+=(postgresql apache2 gnupg fonts-dejavu-core fonts-noto-core nodejs npm)
+[[ $role == main ]] && pk+=(postgresql apache2 gnupg fonts-dejavu-core fonts-noto-core)
 [[ $role != gateway ]] && pk+=(freeradius freeradius-rest freeradius-utils)
 [[ $role == gateway ]] && pk+=(conntrack nftables)
 apt-get update -q; apt-get install -y -q "${pk[@]}"
 
 id wifi-manager &>/dev/null || useradd --system --home /var/lib/wifi-manager --shell /usr/sbin/nologin wifi-manager
 install -d -m 755 "$app"; install -d -m 750 -g wifi-manager "$etc"
-rsync -a --delete --exclude .git --exclude node_modules --exclude dist --exclude venv --exclude .env "$src/" "$app/"
+rsync -a --delete --exclude .git --exclude node_modules --exclude /venv --exclude .env "$src/" "$app/"
 [[ -d $app/venv ]] || python3 -m venv "$app/venv"
 "$app/venv/bin/pip" install -q -r "$app/backend/requirements.txt"
 
@@ -42,8 +43,6 @@ set -a; . "$etc/env"; set +a
 units=()
 if [[ $role == main ]]; then
 	(cd "$app/backend" && "$app/venv/bin/alembic" upgrade head)
-	(cd "$src/frontend" && npm ci --silent && npm run -s build)
-	rsync -a --delete "$src/frontend/dist/" "$app/frontend/dist/"
 	if [[ ! -e $etc/tls/panel.pem ]]; then
 		install -d -m 700 "$etc/tls"
 		openssl req -x509 -newkey rsa:2048 -nodes -days 820 -subj "/CN=$name" -addext "subjectAltName=DNS:$name" \
