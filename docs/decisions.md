@@ -48,26 +48,45 @@ the panel, on the office's own servers.
 - AppRF visibility is off (reported by the owner). Leave it off until a test
   after office hours, with a config backup taken first.
 
+## Guests
+
+- A voucher is a username and password typed in the phone's Wi-Fi settings, like
+  any other login. The guest's MAC is not known beforehand, so the first phone
+  that logs in is tied to the voucher and others are refused. Its time starts at
+  that first login. This is the one exception to adding the MAC beforehand.
+
+## How it is built
+
+- FreeRADIUS checks the password and asks a small local service about MAC,
+  status, expiry and limits. It does not depend on the panel or Apache2.
+- The second RADIUS server reads its own copy of the database. If the main one is
+  down, logins go on and records are kept on disk until it returns.
+- Speed: this software sends an Aruba role name. Aruba applies the speed.
+- Data limits depend on Aruba's usage reports, so a user can go a little over.
+- Disconnect counts as done only when Aruba confirms it.
+- Site control uses a Linux gateway, since AppRF data has no proven way here.
+
+## Built and tested
+
+The owner asked on 2026-12-25 for all phases to be built without separate
+approvals. "Tested" means on a development machine, not on the office network.
+
+| Phase | Work | Tested with |
+|---|---|---|
+| 0 | Lab test on Aruba | **Not done. Needs the real access point** |
+| 1 | Admin login with 2FA, roles, audit log | Automatic tests and a real browser |
+| 2 | Users, MAC addresses, Excel import | Automatic tests; adding users in a browser |
+| 3 | Wi-Fi login, two RADIUS servers, live sessions | Real FreeRADIUS and a simulated phone; main database and server 1 stopped |
+| 4 | Expiry, data and speed limits | Automatic tests with a simulated access point. **Actual speed not tested** |
+| 5 | Guest vouchers and the user's own page | Simulated phone, real browser |
+| 6 | Reports and alerts | Automatic tests. Alert email not tested with a real mail server |
+| 7 | Site control | Real Linux network traffic between virtual machines, not real apps or phones |
+| 8 | Backup, security and load | Backup restored and checked; 300 logins, 25 at once, in about 6 seconds |
+
 ## Still open
 
 - Number of access points.
 - Security type and RADIUS settings of the current office network.
-- Whether AppRF's per-app data can reach this software. If not, a Linux machine
-  in the traffic path may be needed.
-- Per-user speed limits and disconnect on this Aruba version need a lab test.
-
-## Phases
-
-Each phase starts only after the owner approves it.
-
-| Phase | Work | Status |
-|---|---|---|
-| 0 | Lab test on Aruba: login, MAC check, disconnect, speed | Not started |
-| 1 | Database, admin login with 2FA, roles, audit log | Not approved yet |
-| 2 | Users, MAC addresses, Excel import | |
-| 3 | Real Wi-Fi login, two RADIUS servers, live sessions | |
-| 4 | Expiry, data and speed limits | |
-| 5 | Guest vouchers and the user's own page | |
-| 6 | Reports and alerts | |
-| 7 | Site control | |
-| 8 | Backup, security and load testing | |
+- Every item in the lab checklist in `deploy/README.md`.
+- Which machine becomes the site control gateway, and the second server.
+- Written notice to users that site names, time and data are recorded.

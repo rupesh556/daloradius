@@ -8,14 +8,19 @@ This is our own software. It is not the open-source daloRADIUS project.
 
 ## Status
 
-Only the design preview exists. There is no backend yet, and nothing has been
-tested against a real Aruba network or RADIUS server.
+All parts are written and tested on a development machine. **Nothing has been
+tested on the office's real Aruba access points yet**, so do not move the office
+Wi-Fi to it before the lab checklist in `deploy/README.md` passes.
 
 | Folder | What it holds |
 |---|---|
-| `ui-preview/` | Clickable admin panel with sample data. Open `index.html` in a browser. |
-| `docs/decisions.md` | What has been decided, what is open, and the phases. Start here. |
-| `docs/original-spec.md` | The first written requirements. Where it differs, `decisions.md` wins. |
+| `backend/` | Python: panel API, RADIUS answers, limits, alerts, reports, backups, site control |
+| `frontend/` | Admin panel and the user's own page |
+| `radius/` | FreeRADIUS settings |
+| `deploy/` | Install script, Apache2 and service files. **Setup guide: `deploy/README.md`** |
+| `docs/decisions.md` | What has been decided, what is tested and what is open |
+| `docs/original-spec.md` | The first written requirements. Where it differs, `decisions.md` wins |
+| `ui-preview/` | The first design, with sample data |
 
 ## Never commit
 

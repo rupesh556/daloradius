@@ -1,0 +1,166 @@
+# Setting up
+
+Ubuntu Server 24.04 on the office's own machines.
+
+| Machine | Command | Holds |
+|---|---|---|
+| Main server | `deploy/install.sh main` | Panel, database, worker, RADIUS server 1 |
+| Second server | `deploy/install.sh radius2` | RADIUS server 2 and a live copy of the database |
+| Gateway | `deploy/install.sh gateway` | Site control. Wi-Fi internet traffic must pass through it |
+
+Start with the main server and one test access point or SSID. Do not change the
+office's working Wi-Fi until the lab checklist below has passed.
+
+## 1. Main server
+
+```bash
+sudo WM_NAME=wifi.office.local deploy/install.sh main
+```
+
+Then make the first Admin account. It asks for a password, and the first sign-in
+sets up 2FA:
+
+```bash
+sudo bash -c 'set -a; . /etc/wifi-manager/env; cd /opt/wifi-manager/backend && ../venv/bin/python -m app.cli create-admin rupesh --name "Office Admin"'
+```
+
+- Point the name to the server in the office DNS, and edit the allowed networks
+  in `/etc/apache2/sites-available/wifi-manager.conf`. Leave guest Wi-Fi out.
+- The panel certificate is self-signed. Replace `/etc/wifi-manager/tls/panel.*`
+  with one that office computers trust.
+- **Copy `/etc/wifi-manager/env` to a safe place away from the server.** Without
+  `DATA_KEY` and `BACKUP_PASSPHRASE`, backups cannot be used.
+- Keep `/etc/freeradius/3.0/certs/wifi-ca.key` offline and delete it from the
+  server. Phones need only `wifi-ca.pem`.
+
+## 2. Aruba Instant
+
+**Not tested on the real AP-225 yet.** The names below may differ in 6.5.4.10.
+Take a config backup first and work after office hours.
+
+1. In the panel, open System health and add the virtual controller's IP address
+   with a long shared secret. Then run this on each RADIUS server, and again
+   whenever that list changes:
+   ```bash
+   sudo bash /opt/wifi-manager/deploy/update-radius-clients.sh
+   ```
+2. In Aruba Instant, add both servers as external RADIUS servers: authentication
+   port 1812, accounting port 1813, the same shared secret, and RFC 3576
+   (disconnect) enabled.
+3. Turn on Dynamic RADIUS Proxy, so requests come from the one address added in
+   step 1. Otherwise add every access point's address.
+4. Make a **test** SSID: WPA2-Enterprise, both RADIUS servers, accounting on with
+   the shortest interval offered.
+5. For each speed plan, make a role with the exact name shown in the panel
+   (`wifi-10m`, `wifi-20m`, `wifi-50m`) and its per-user bandwidth limit. Aruba's
+   own documentation gives this form, in Kbps:
+   ```
+   wlan access-rule wifi-10m
+     bandwidth-limit peruser downstream 10240
+     bandwidth-limit peruser upstream 10240
+   ```
+
+### Phone settings
+
+EAP method PEAP, phase 2 MSCHAPV2, CA certificate `wifi-ca.pem`, domain the name
+given at install, and the user's username and password. The phone must use its
+device MAC, not a random one, for this network. Installing the CA certificate is
+what stops a fake access point from collecting passwords, so do not choose "Do
+not validate".
+
+### Lab checklist
+
+- [ ] Right username, password and MAC connect
+- [ ] Wrong password, and the right password on another phone, are refused
+- [ ] The MAC reaches the panel correctly (Devices and MAC, Last seen)
+- [ ] Live sessions shows the phone, and its data grows
+- [ ] Disconnect in the panel really disconnects the phone
+- [ ] Blocking a user disconnects them and keeps them out
+- [ ] Each speed plan gives the right speed in a speed test
+- [ ] The phone's IP address appears in Live sessions (site control needs it)
+- [ ] With RADIUS server 1 off, a phone still connects through server 2
+- [ ] Android, iPhone and Windows all connect
+
+## 3. Second RADIUS server
+
+On the main server (replace the addresses and password):
+
+```bash
+sudo -u postgres createuser --replication --pwprompt wifi_replica
+```
+
+- In `/etc/postgresql/16/main/postgresql.conf` set
+  `listen_addresses = 'localhost,192.168.1.21'`.
+- In `pg_hba.conf`, add these two lines, then restart PostgreSQL:
+  ```
+  hostssl wifi        wifi         192.168.1.22/32 scram-sha-256
+  hostssl replication wifi_replica 192.168.1.22/32 scram-sha-256
+  ```
+- In `/etc/wifi-manager/env`, set
+  `RADIUS_SERVERS="RADIUS server 1=127.0.0.1:1812,RADIUS server 2=192.168.1.22:1812"`
+  and restart `wifi-worker`.
+
+On the second server, install PostgreSQL 16, stop it, empty its data folder and
+copy the database:
+
+```bash
+sudo -u postgres pg_basebackup -h 192.168.1.21 -U wifi_replica -D /var/lib/postgresql/16/main -R -X stream -W
+```
+
+Copy over `/etc/wifi-manager/env` and the files `wifi-server.key`,
+`wifi-server.pem` and `wifi-ca.pem` (to `/etc/freeradius/3.0/certs`, after
+installing the `freeradius` package). In its `env`:
+
+- `DATABASE_URL`: the main server's address in place of `127.0.0.1`
+- `RADIUS_READ_DATABASE_URL`: the same as the main server's `DATABASE_URL`, so it
+  reads its own copy
+- `RADIUS_STATUS_FROM`: the main server's address
+
+Then run `deploy/install.sh radius2`. If the main server stops, logins continue
+from the copy and records wait on disk until it is back. The panel does not work
+during that time.
+
+## 4. Site control
+
+The gateway needs two network ports: one to the Wi-Fi network, one to the
+internet router. It must see each phone's own IP address, so Aruba must bridge
+the Wi-Fi to a VLAN and not use its own address translation, and phones must use
+the gateway as their router.
+
+1. Copy `/etc/wifi-manager/env` from the main server and change `DATABASE_URL` to
+   its address. Allow the gateway in the main server's `pg_hba.conf`.
+2. Run `deploy/install.sh gateway`.
+3. Set the port names in `deploy/nftables-gateway.conf`, load it, test, then save
+   it as `/etc/nftables.conf`.
+4. Turn IPv6 off on this Wi-Fi network. IPv6 traffic is not counted.
+
+If this machine stops, Wi-Fi internet stops. Keep a plan to route around it.
+It works by site name: it cannot see inside a VPN, and shared services (for
+example one company's many apps) can look alike. Tell users in writing that site
+names, time and data are recorded.
+
+## Daily work
+
+- **Upgrade:** `git pull`, then the same `install.sh` command again.
+- **Backups:** made every night, encrypted, and proven by restoring into a test
+  database. Copy `/var/lib/wifi-manager/backups` to another machine.
+- **Restore:** stop `wifi-panel`, `wifi-worker` and `wifi-radius-api` first, then:
+  ```bash
+  sudo -u wifi-manager bash -c 'set -a; . /etc/wifi-manager/env; cd /opt/wifi-manager/backend && ../venv/bin/python -m app.cli restore /var/lib/wifi-manager/backups/FILE --into wifi'
+  ```
+- **Admin lost the phone and recovery codes:** `app.cli reset-2fa USERNAME`, run
+  like `create-admin` above.
+- **Logs:** `journalctl -u wifi-panel -u wifi-worker -u wifi-radius-api -u freeradius`
+
+## Development
+
+```bash
+cd backend && pip install -r requirements-dev.txt && pytest
+```
+
+```bash
+cd frontend && npm ci && npm run build
+```
+
+Tests need PostgreSQL, and wipe the database in `TEST_DATABASE_URL`. The login
+tests also need `freeradius`, `freeradius-rest` and `eapoltest`.
