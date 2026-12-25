@@ -37,8 +37,9 @@ permissions.
 
 ## Stack and hosting
 
-Python (FastAPI), PostgreSQL, FreeRADIUS, React with TypeScript, and Apache2 for
-the panel, on the office's own servers.
+Python (FastAPI), PostgreSQL, React with TypeScript, and Apache2 for the panel, on
+the office's own servers. The RADIUS server is our own, not FreeRADIUS (the owner's
+choice, 2026-12-25).
 
 ## Network facts
 
@@ -57,8 +58,14 @@ the panel, on the office's own servers.
 
 ## How it is built
 
-- FreeRADIUS checks the password and asks a small local service about MAC,
-  status, expiry and limits. It does not depend on the panel or Apache2.
+- Our RADIUS server (`backend/app/radius/`) checks the password, MAC, status,
+  expiry and limits. It does not depend on the panel or Apache2. It accepts one
+  method only, PEAP with MSCHAPv2, over TLS 1.2. OpenSSL does the encryption.
+- Being our own, it has not had years of public testing as FreeRADIUS has. So
+  only the access points may reach its ports (firewall), and the lab checklist
+  with real Android, iPhone and Windows devices matters more.
+- A lost server is rebuilt from this repository and one locked recovery file
+  (`deploy/recover.sh`). Office data is never kept in the repository.
 - The second RADIUS server reads its own copy of the database. If the main one is
   down, logins go on and records are kept on disk until it returns.
 - Speed: this software sends an Aruba role name. Aruba applies the speed.
@@ -76,12 +83,12 @@ approvals. "Tested" means on a development machine, not on the office network.
 | 0 | Lab test on Aruba | **Not done. Needs the real access point** |
 | 1 | Admin login with 2FA, roles, audit log | Automatic tests and a real browser |
 | 2 | Users, MAC addresses, Excel import | Automatic tests; adding users in a browser |
-| 3 | Wi-Fi login, two RADIUS servers, live sessions | Real FreeRADIUS and a simulated phone; main database and server 1 stopped |
+| 3 | Wi-Fi login, two RADIUS servers, live sessions | Our own RADIUS server with a separate phone login program (eapol_test), and forged packets; main database stopped |
 | 4 | Expiry, data and speed limits | Automatic tests with a simulated access point. **Actual speed not tested** |
 | 5 | Guest vouchers and the user's own page | Simulated phone, real browser |
 | 6 | Reports and alerts | Automatic tests. Alert email not tested with a real mail server |
 | 7 | Site control | Real Linux network traffic between virtual machines, not real apps or phones |
-| 8 | Backup, security and load | Backup restored and checked; 300 logins, 25 at once, in about 6 seconds |
+| 8 | Backup, security and load | Backup restored and checked; server rebuilt from a recovery file; 300 logins, 25 at once, in about 6 seconds |
 
 ## Still open
 

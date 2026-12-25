@@ -15,20 +15,8 @@ export DEBIAN_FRONTEND=noninteractive
 
 pk=(python3-venv openssl rsync)
 [[ $role == main ]] && pk+=(postgresql apache2 gnupg fonts-dejavu-core fonts-noto-core)
-[[ $role != gateway ]] && pk+=(freeradius freeradius-rest freeradius-utils)
 [[ $role == gateway ]] && pk+=(conntrack nftables)
 apt-get update -q; apt-get install -y -q "${pk[@]}"
-
-# apt does not put back FreeRADIUS files that were deleted by hand, for example by an earlier attempt.
-r=/etc/freeradius/3.0
-if [[ $role != gateway ]] && ! [[ -e $r/radiusd.conf && -d $r/certs && -d $r/mods-enabled && -d $r/sites-enabled ]]; then
-	echo "FreeRADIUS files are missing, so it is installed afresh"
-	if [[ -d /etc/freeradius ]]; then
-		old=/etc/freeradius.old-$(date +%Y%m%d-%H%M%S); mv /etc/freeradius "$old"; echo "What was left is kept in $old"
-	fi
-	apt-get purge -y -q freeradius freeradius-config freeradius-common freeradius-rest freeradius-utils
-	apt-get install -y -q freeradius freeradius-rest freeradius-utils
-fi
 
 id wifi-manager &>/dev/null || useradd --system --home /var/lib/wifi-manager --shell /usr/sbin/nologin wifi-manager
 install -d -m 755 "$app"; install -d -m 750 -g wifi-manager "$etc"
@@ -39,10 +27,8 @@ rsync -a --delete --chown=root:root --chmod=a+rX,go-w --exclude .git --exclude n
 if [[ ! -e $etc/env ]]; then
 	[[ $role == main ]] || { echo "Copy $etc/env from the main server first. See deploy/README.md"; exit 1; }
 	db=$(openssl rand -hex 20)
-	runuser -u postgres -- psql -qc "CREATE ROLE wifi LOGIN CREATEDB PASSWORD '$db'" -c "CREATE DATABASE wifi OWNER wifi"
 	umask 027
 	sed -e "s|CHANGE_ME|$db|" -e "s|^DATA_KEY=.*|DATA_KEY=$(openssl rand -base64 32)|" \
-		-e "s|^RADIUS_API_TOKEN=.*|RADIUS_API_TOKEN=$(openssl rand -hex 24)|" \
 		-e "s|^RADIUS_STATUS_SECRET=.*|RADIUS_STATUS_SECRET=$(openssl rand -hex 16)|" \
 		-e "s|^BACKUP_PASSPHRASE=.*|BACKUP_PASSPHRASE=$(openssl rand -hex 24)|" \
 		-e 's|^RADIUS_SERVERS=.*|RADIUS_SERVERS="RADIUS server 1=127.0.0.1:1812"|' \
@@ -54,6 +40,12 @@ set -a; . "$etc/env"; set +a
 
 units=()
 if [[ $role == main ]]; then
+	# The password comes from the settings file, so a server rebuilt from a recovery file works too.
+	db=$(sed -E 's|^[^:]+://wifi:([0-9a-f]+)@.*|\1|' <<< "$DATABASE_URL")
+	[[ $db =~ ^[0-9a-f]{20,}$ ]] || { echo "DATABASE_URL in $etc/env is not as this script made it"; exit 1; }
+	sql() { (cd / && runuser -u postgres -- psql -qAtv ON_ERROR_STOP=1 "$@"); }
+	[[ $(sql -c "select 1 from pg_roles where rolname='wifi'") ]] || sql <<< "CREATE ROLE wifi LOGIN CREATEDB PASSWORD '$db'"
+	[[ $(sql -c "select 1 from pg_database where datname='wifi'") ]] || sql -c "CREATE DATABASE wifi OWNER wifi"
 	(cd "$app/backend" && "$app/venv/bin/alembic" upgrade head)
 	if [[ ! -e $etc/tls/panel.pem ]]; then
 		install -d -m 700 "$etc/tls"
@@ -68,14 +60,15 @@ if [[ $role == main ]]; then
 	units+=(wifi-panel wifi-worker)
 fi
 if [[ $role != gateway ]]; then
-	"$app/radius/make-certs.sh" "$r/certs" "$name"
-	"$app/radius/install-config.sh" "$r"
-	chown -R freerad:freerad "$r"
-	install -m 600 <(printf 'RADIUS_API_TOKEN=%s\n' "$RADIUS_API_TOKEN") "$etc/radius.env"
-	install -d /etc/systemd/system/freeradius.service.d
-	printf '[Unit]\nAfter=wifi-radius-api.service\nWants=wifi-radius-api.service\n[Service]\nEnvironmentFile=%s/radius.env\n' "$etc" \
-		> /etc/systemd/system/freeradius.service.d/wifi-manager.conf
-	units+=(wifi-radius-api)
+	c=$etc/radius; install -d -m 750 -g wifi-manager "$c"
+	[[ $role == main || -e $c/wifi-server.key ]] || { echo "Copy the files in $c from the main server first. See deploy/README.md"; exit 1; }
+	"$app/deploy/make-certs.sh" "$c" "$name"
+	chgrp wifi-manager "$c/wifi-server.key"; chmod 640 "$c/wifi-server.key"
+	# Earlier versions used FreeRADIUS, which would hold the same network ports.
+	if systemctl cat freeradius &>/dev/null; then systemctl disable -q --now freeradius; fi
+	if [[ -e /etc/systemd/system/wifi-radius-api.service ]]; then systemctl disable -q --now wifi-radius-api; fi
+	rm -f /etc/systemd/system/wifi-radius-api.service /etc/systemd/system/freeradius.service.d/wifi-manager.conf "$etc/radius.env"
+	units+=(wifi-radius)
 fi
 if [[ $role == gateway ]]; then
 	printf 'net.ipv4.ip_forward=1\nnet.netfilter.nf_conntrack_acct=1\n' > /etc/sysctl.d/60-wifi-manager.conf
@@ -86,8 +79,4 @@ fi
 for u in "${units[@]}"; do cp "$app/deploy/systemd/$u.service" /etc/systemd/system/; done
 systemctl daemon-reload
 systemctl enable -q "${units[@]}"; systemctl restart "${units[@]}"
-if [[ $role != gateway ]]; then
-	systemctl enable -q freeradius
-	set +e; bash "$app/deploy/update-radius-clients.sh"; set -e
-fi
 echo "Done. Next steps are in deploy/README.md"

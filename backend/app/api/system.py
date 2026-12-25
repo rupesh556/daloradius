@@ -16,7 +16,7 @@ from .. import backup, policy
 from ..catalog import name_of
 from ..config import settings
 from ..deps import ROLES, Actor, need
-from ..models import (Alert, AuditLog, Backup, Device, LoginEvent, Nas, ServiceStatus, SiteUsage, UsageDaily, User,
+from ..models import (Alert, AuditLog, Backup, LoginEvent, Nas, ServiceStatus, SiteUsage, UsageDaily, User,
                       WifiSession)
 from ..security import encrypt
 from ..util import day_start, local_day, utcnow

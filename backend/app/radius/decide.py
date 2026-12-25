@@ -1,27 +1,24 @@
-"""Answers FreeRADIUS. Runs on every RADIUS server, on 127.0.0.1 only, apart from the web panel."""
-import hmac
+"""What our RADIUS server asks the database, and what it saves there."""
 import json
 import logging
 import os
 import threading
-import time
-from contextlib import asynccontextmanager
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Session
 
-from . import policy, sessions
-from .audit import alert
-from .config import settings
-from .db import engine, read_engine
-from .models import Device, LoginEvent, User
-from .security import decrypt, nt_hash
-from .util import norm_mac, utcnow
+from .. import policy, sessions
+from ..audit import alert
+from ..config import settings
+from ..db import engine, read_engine
+from ..models import Device, LoginEvent, Nas, User
+from ..security import decrypt, nt_hash
+from ..util import norm_mac, utcnow
 
 logger = logging.getLogger("radius")
 _lock = threading.Lock()
@@ -86,43 +83,13 @@ def _save(kind: str, data: dict) -> None:
         spool(kind, data, at)
 
 
-def _replay_loop(stop: threading.Event) -> None:
+def replay_loop(stop: threading.Event) -> None:
     while not stop.wait(20):
         try:
             if n := replay():
                 logger.info("Saved %d waiting events", n)
         except Exception as e:
             logger.warning("Waiting events not saved yet: %s", type(e).__name__)
-
-
-@asynccontextmanager
-async def _life(_: FastAPI):
-    stop = threading.Event()
-    threading.Thread(target=_replay_loop, args=(stop,), daemon=True).start()
-    yield
-    stop.set()
-
-
-def token(authorization: str = Header("")) -> None:
-    if not hmac.compare_digest(authorization.encode(), f"Bearer {settings().radius_api_token}".encode()):
-        raise HTTPException(401)
-
-
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=_life)
-
-
-async def attrs(request: Request) -> dict:
-    """FreeRADIUS sends {"User-Name": {"type": "string", "value": ["x"]}}."""
-    body = await request.json()
-    return {k: (v["value"][0] if isinstance(v, dict) and v.get("value") else v) for k, v in body.items()}
-
-
-def _who(a: dict) -> tuple[str, str, str]:
-    try:
-        mac = norm_mac(str(a.get("Calling-Station-Id", "")))
-    except ValueError:
-        mac = ""
-    return str(a.get("User-Name", "")).strip().lower()[:64], mac, str(a.get("NAS-IP-Address", ""))
 
 
 def _read(fn):
@@ -137,46 +104,51 @@ def _read(fn):
             return fn(db)
 
 
-@app.post("/authorize", dependencies=[Depends(token)])
-def authorize(a: dict = Depends(attrs)):
-    """Gives FreeRADIUS what it needs to check the password, or tells it to refuse."""
-    username, mac, _ = _who(a)
+def _mac(v: str) -> str:
+    try:
+        return norm_mac(v)
+    except ValueError:
+        return ""
 
-    def run(db: Session):
-        d = policy.check(db, username, mac)
+
+@dataclass
+class Answer:
+    reason: str = ""
+    username: str = ""
+    nt_hash: bytes = b""
+    seconds: int = 0
+    role: str = ""
+
+
+def look_up(username: str, mac: str) -> Answer:
+    """May this account and phone connect, and what is needed to check the password."""
+    def run(db: Session) -> Answer:
+        d = policy.check(db, username, _mac(mac))
         if not d.ok:
-            return {"control:Auth-Type": {"op": ":=", "value": ["Reject"]}}
-        u, s = d.user, settings()
-        limit = s.reauth_hours * 3600
+            return Answer(d.reason)
+        u, limit = d.user, settings().reauth_hours * 3600
         if u.expires_at:
             limit = max(1, min(limit, int((u.expires_at - utcnow()).total_seconds())))
-        out = {"control:NT-Password": {"op": ":=", "value": ["0x" + nt_hash(decrypt(u.password_enc, "wifi"))]},
-               "reply:User-Name": {"op": ":=", "value": [u.username]},
-               "reply:Session-Timeout": {"op": ":=", "value": [str(limit)]},
-               "reply:Acct-Interim-Interval": {"op": ":=", "value": [str(s.interim_seconds)]}}
-        if u.plan and u.plan.aruba_role:
-            out["reply:Aruba-User-Role"] = {"op": ":=", "value": [u.plan.aruba_role]}
-        return out
+        return Answer("", u.username, bytes.fromhex(nt_hash(decrypt(u.password_enc, "wifi"))), limit,
+                      u.plan.aruba_role if u.plan else "")
     return _read(run)
 
 
-@app.post("/accepted", dependencies=[Depends(token)])
-def accepted(a: dict = Depends(attrs)):
-    """Password was right. Last check, then the guest's first phone is tied to the voucher."""
-    username, mac, nas = _who(a)
-    d = _read(lambda db: (lambda x: (x.reason, x.user.id if x.user else None, x.bind))(
+def accept(username: str, mac: str, nas: str) -> str:
+    """Password was right. Last check, then the guest's first phone is tied to the voucher. Returns a refusal reason."""
+    mac = _mac(mac)
+    reason, uid, bind = _read(lambda db: (lambda x: (x.reason, x.user.id if x.user else None, x.bind))(
         policy.check(db, username, mac)))
-    reason, uid, bind = d
     if not reason and bind:
         reason = _bind_guest(uid, mac)
     if reason:
-        raise HTTPException(403)
+        refuse(username, mac, nas, reason)
+        return reason
     _save("login", {"username": username, "user_id": uid, "mac": mac, "nas_ip": nas, "ok": True, "reason": ""})
-    return Response(status_code=204)
+    return ""
 
 
 def _bind_guest(uid: int, mac: str) -> str:
-    from datetime import timedelta
     with Session(engine()) as db:
         u = db.scalar(select(User).where(User.id == uid).with_for_update(of=User))
         db.refresh(u, ["devices"])
@@ -194,36 +166,36 @@ def _bind_guest(uid: int, mac: str) -> str:
     return ""
 
 
-@app.post("/refused", dependencies=[Depends(token)])
-def refused(a: dict = Depends(attrs)):
-    username, mac, nas = _who(a)
+def refuse(username: str, mac: str, nas: str, why: str = "") -> None:
+    mac = _mac(mac)
     reason, uid = _read(lambda db: (lambda x: (x.reason or policy.WRONG_PASSWORD, x.user.id if x.user else None))(
         policy.check(db, username, mac)))
+    reason = why or reason
     _save("login", {"username": username, "user_id": uid, "mac": mac, "nas_ip": nas, "ok": False,
                     "reason": reason})
     if reason in (policy.NO_MAC, policy.OTHER_MAC):
-        try:
-            with Session(engine()) as db:
-                alert(db, "warning", f"mac:{username}:{mac}",
-                      f"{username} tried to log in from a device that is not registered to them ({mac}).")
-                db.commit()
-        except DBAPIError:
-            pass
-    return Response(status_code=204)
+        _alert(f"mac:{username}:{mac}",
+               f"{username} tried to log in from a device that is not registered to them ({mac}).")
 
 
-@app.post("/accounting", dependencies=[Depends(token)])
-def accounting(a: dict = Depends(attrs)):
-    keep = ("Acct-Status-Type", "NAS-IP-Address", "Packet-Src-IP-Address", "Acct-Session-Id", "Calling-Station-Id",
-            "User-Name", "Acct-Input-Octets", "Acct-Input-Gigawords", "Acct-Output-Octets",
-            "Acct-Output-Gigawords", "Acct-Session-Time", "Framed-IP-Address", "Aruba-Location-Id",
-            "Aruba-AP-Group", "Aruba-Essid-Name", "Acct-Terminate-Cause")
-    _save("acct", {k: a[k] for k in keep if k in a})
-    return Response(status_code=204)
+def unknown_access_point(ip: str) -> None:
+    _alert("unknown-nas", f"A login request came from {ip}, which is not in the access point list. "
+                          "If it is yours, add it in System health.")
 
 
-@app.get("/health")
-def health():
-    t = time.monotonic()
-    _read(lambda db: db.execute(text("select 1")))
-    return {"status": "ok", "ms": round((time.monotonic() - t) * 1000)}
+def _alert(key: str, message: str) -> None:
+    try:
+        with Session(engine()) as db:
+            alert(db, "warning", key, message)
+            db.commit()
+    except DBAPIError:
+        pass
+
+
+def account(a: dict) -> None:
+    _save("acct", a)
+
+
+def access_points() -> dict[str, bytes]:
+    """Address and shared secret of every access point in the panel."""
+    return _read(lambda db: {n.ip: decrypt(n.secret_enc, "nas").encode() for n in db.scalars(select(Nas))})

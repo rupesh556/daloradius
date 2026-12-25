@@ -15,8 +15,16 @@ class Settings(BaseSettings):
     radius_read_database_url: str = ""
     # 32 random bytes, base64. Protects Wi-Fi passwords, 2FA secrets and RADIUS secrets.
     data_key: str
-    # Shared by FreeRADIUS and the local RADIUS API.
-    radius_api_token: str
+
+    # Our RADIUS server.
+    radius_listen: str = "0.0.0.0"
+    radius_auth_port: int = 1812
+    radius_acct_port: int = 1813
+    radius_cert: str = "/etc/wifi-manager/radius/wifi-server.pem"
+    radius_key: str = "/etc/wifi-manager/radius/wifi-server.key"
+    # Lets the panel check that a RADIUS server answers, and the address it checks from.
+    radius_status_secret: str = ""
+    radius_status_from: str = "127.0.0.1"
 
     org_timezone: str = "Asia/Kolkata"
     cookie_secure: bool = True
@@ -52,13 +60,6 @@ class Settings(BaseSettings):
     def _key(cls, v: str) -> str:
         if len(base64.b64decode(v, validate=True)) != 32:
             raise ValueError("DATA_KEY must be 32 bytes in base64")
-        return v
-
-    @field_validator("radius_api_token")
-    @classmethod
-    def _token(cls, v: str) -> str:
-        if len(v) < 24:
-            raise ValueError("RADIUS_API_TOKEN must be at least 24 characters")
         return v
 
     @property

@@ -28,11 +28,9 @@ sudo bash -c 'set -a; . /etc/wifi-manager/env; cd /opt/wifi-manager/backend && .
   in `/etc/apache2/sites-available/wifi-manager.conf`. Leave guest Wi-Fi out.
 - The panel certificate is self-signed. Replace `/etc/wifi-manager/tls/panel.*`
   with one that office computers trust.
-- **Copy `/etc/wifi-manager/env` to a safe place away from the server.** Without
-  `DATA_KEY` and `BACKUP_PASSPHRASE`, backups cannot be used.
-- Keep `/etc/freeradius/3.0/certs/wifi-ca.key` offline and delete it from the
-  server. Phones need only `wifi-ca.pem`.
-
+- **Make a recovery file** (see "New server after a crash" below), then delete
+  `/etc/wifi-manager/radius/wifi-ca.key` from the server. Phones need only
+  `/etc/wifi-manager/radius/wifi-ca.pem`.
 - Close everything else with the firewall. Replace the network with the office's:
   ```bash
   sudo ufw allow OpenSSH && sudo ufw allow from 192.168.1.0/24 to any port 80,443 proto tcp && sudo ufw allow from 192.168.1.0/24 to any port 1812,1813 proto udp && sudo ufw enable
@@ -45,11 +43,7 @@ sudo bash -c 'set -a; . /etc/wifi-manager/env; cd /opt/wifi-manager/backend && .
 Take a config backup first and work after office hours.
 
 1. In the panel, open System health and add the virtual controller's IP address
-   with a long shared secret. Then run this on each RADIUS server, and again
-   whenever that list changes:
-   ```bash
-   sudo bash /opt/wifi-manager/deploy/update-radius-clients.sh
-   ```
+   with a long shared secret. The RADIUS servers use it within a few seconds.
 2. In Aruba Instant, add both servers as external RADIUS servers: authentication
    port 1812, accounting port 1813, the same shared secret, and RFC 3576
    (disconnect) enabled.
@@ -114,8 +108,8 @@ sudo -u postgres pg_basebackup -h 192.168.1.21 -U wifi_replica -D /var/lib/postg
 ```
 
 Copy over `/etc/wifi-manager/env` and the files `wifi-server.key`,
-`wifi-server.pem` and `wifi-ca.pem` (to `/etc/freeradius/3.0/certs`, after
-installing the `freeradius` package). In its `env`:
+`wifi-server.pem` and `wifi-ca.pem` in `/etc/wifi-manager/radius`, to the same
+places. In its `env`:
 
 - `DATABASE_URL`: the main server's address in place of `127.0.0.1`
 - `RADIUS_READ_DATABASE_URL`: the same as the main server's `DATABASE_URL`, so it
@@ -150,13 +144,38 @@ names, time and data are recorded.
 - **Upgrade:** `git pull`, then the same `install.sh` command again.
 - **Backups:** made every night, encrypted, and proven by restoring into a test
   database. Copy `/var/lib/wifi-manager/backups` to another machine.
-- **Restore:** stop `wifi-panel`, `wifi-worker` and `wifi-radius-api` first, then:
+- **Go back to an earlier backup on this server:**
   ```bash
-  sudo -u wifi-manager bash -c 'set -a; . /etc/wifi-manager/env; cd /opt/wifi-manager/backend && ../venv/bin/python -m app.cli restore /var/lib/wifi-manager/backups/FILE --into wifi'
+  sudo deploy/recover.sh data /var/lib/wifi-manager/backups/FILE
   ```
 - **Admin lost the phone and recovery codes:** `app.cli reset-2fa USERNAME`, run
   like `create-admin` above.
-- **Logs:** `journalctl -u wifi-panel -u wifi-worker -u wifi-radius-api -u freeradius`
+- **Logs:** `journalctl -u wifi-panel -u wifi-worker -u wifi-radius`
+
+## New server after a crash
+
+The repository holds the program, not the office's data. The recovery file holds
+the rest: settings and keys, certificates and the whole database, locked with a
+password you choose. Make a new one after every settings change, and copy it to
+another computer or a pen drive:
+
+```bash
+sudo deploy/recover.sh save ~/wifi-recovery.gpg
+```
+
+Without this file **and** its password, users and Wi-Fi passwords cannot be
+brought back. Never put the file in the repository.
+
+On the new Ubuntu 24.04 server, get the repository, copy the file to it, then:
+
+```bash
+sudo deploy/recover.sh server ~/wifi-recovery.gpg
+```
+
+If you also saved a newer nightly backup, bring it in afterwards with
+`recover.sh data FILE`. Give the new server the **old server's IP address** and
+Aruba needs no change. With another address, change it in Aruba's RADIUS server
+settings. Phones need no change either way.
 
 ## Development
 
@@ -175,4 +194,4 @@ Building needs Node 22, which Ubuntu 24.04 does not have, so `frontend/dist` is
 kept in the repository. Build and commit it after every change to the panel.
 
 Tests need PostgreSQL, and wipe the database in `TEST_DATABASE_URL`. The login
-tests also need `freeradius`, `freeradius-rest` and `eapoltest`.
+tests also need the `eapoltest` package, a phone's Wi-Fi login on its own.

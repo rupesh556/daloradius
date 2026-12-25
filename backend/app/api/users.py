@@ -9,7 +9,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from .. import policy, sessions
-from ..db import get_db
 from ..deps import Actor, need
 from ..models import Device, LoginEvent, Plan, UsageDaily, User, WebSession, WifiSession
 from ..security import decrypt, encrypt

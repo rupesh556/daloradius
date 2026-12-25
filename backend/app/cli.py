@@ -1,7 +1,6 @@
 """Server commands: python -m app.cli <command>"""
 import argparse
 import getpass
-import os
 import sys
 from pathlib import Path
 
@@ -11,8 +10,8 @@ from sqlalchemy.orm import Session
 from . import audit, backup
 from .config import settings
 from .db import engine
-from .models import Nas, Staff
-from .security import decrypt, hash_password
+from .models import Staff
+from .security import hash_password
 
 
 def create_admin(a) -> None:
@@ -42,17 +41,6 @@ def reset_2fa(a) -> None:
     print("2FA is off for this account. It must be set up again at the next sign-in.")
 
 
-def radius_clients(a) -> None:
-    """Prints the FreeRADIUS client list from the access points saved in the panel."""
-    if secret := os.environ.get("RADIUS_STATUS_SECRET"):  # lets the panel check that this server answers
-        print(f"client panel {{\n\tipaddr = {os.environ.get('RADIUS_STATUS_FROM') or '127.0.0.1'}\n"
-              f"\tsecret = \"{secret}\"\n\tshortname = panel\n}}\n")
-    with Session(engine()) as db:
-        for n in db.scalars(select(Nas).order_by(Nas.id)):
-            print(f"client nas-{n.id} {{\n\tipaddr = {n.ip}\n\tsecret = \"{decrypt(n.secret_enc, 'nas')}\"\n"
-                  f"\tshortname = nas-{n.id}\n\trequire_message_authenticator = {a.message_authenticator}\n}}\n")
-
-
 def restore(a) -> None:
     db = make_url(settings().database_url).database
     if a.into == db and input(f'This replaces everything in "{db}". Type the database name to go on: ') != db:
@@ -65,6 +53,10 @@ def restore(a) -> None:
     print("Restored into", a.into)
 
 
+def check_backup(a) -> None:
+    print(f"The backup is good: {backup.verify(Path(a.file))} users")
+
+
 def main() -> None:
     p = argparse.ArgumentParser(prog="app.cli")
     s = p.add_subparsers(required=True)
@@ -75,11 +67,11 @@ def main() -> None:
     c = s.add_parser("reset-2fa")
     c.add_argument("username")
     c.set_defaults(fn=reset_2fa)
-    c = s.add_parser("radius-clients")
-    c.add_argument("--message-authenticator", default="auto", choices=["yes", "no", "auto"])
-    c.set_defaults(fn=radius_clients)
     c = s.add_parser("backup")
     c.set_defaults(fn=lambda a: sys.exit(0 if backup.run() else 1))
+    c = s.add_parser("check-backup")
+    c.add_argument("file")
+    c.set_defaults(fn=check_backup)
     c = s.add_parser("restore")
     c.add_argument("file")
     c.add_argument("--into", required=True, help="database to restore into")

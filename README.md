@@ -14,13 +14,19 @@ Wi-Fi to it before the lab checklist in `deploy/README.md` passes.
 
 | Folder | What it holds |
 |---|---|
-| `backend/` | Python: panel API, RADIUS answers, limits, alerts, reports, backups, site control |
+| `backend/` | Python: panel API, our own RADIUS server, limits, alerts, reports, backups, site control |
 | `frontend/` | Admin panel and the user's own page |
-| `radius/` | FreeRADIUS settings |
 | `deploy/` | Install script, Apache2 and service files. **Setup guide: `deploy/README.md`** |
 | `docs/decisions.md` | What has been decided, what is tested and what is open |
 | `docs/original-spec.md` | The first written requirements. Where it differs, `decisions.md` wins |
 | `ui-preview/` | The first design, with sample data |
+
+## If the server is lost
+
+The code is here, but users, passwords and settings are not, and must not be.
+Keep a **recovery file** outside the server: with this repository and that one
+file, a new server comes back as it was. See "New server after a crash" in
+`deploy/README.md`.
 
 ## Never commit
 

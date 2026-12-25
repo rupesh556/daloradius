@@ -1,5 +1,5 @@
 [Unit]
-Description=Wi-Fi Manager answers for FreeRADIUS
+Description=Wi-Fi Manager RADIUS server (ports 1812 and 1813)
 After=network-online.target postgresql.service
 Wants=network-online.target
 
@@ -7,7 +7,7 @@ Wants=network-online.target
 User=wifi-manager
 WorkingDirectory=/opt/wifi-manager/backend
 EnvironmentFile=/etc/wifi-manager/env
-ExecStart=/opt/wifi-manager/venv/bin/uvicorn app.radius_api:app --host 127.0.0.1 --port 8001 --no-access-log
+ExecStart=/opt/wifi-manager/venv/bin/python -m app.radius.server
 Restart=always
 RestartSec=3
 StateDirectory=wifi-manager

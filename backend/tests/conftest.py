@@ -8,7 +8,7 @@ import pytest
 URL = os.environ.get("TEST_DATABASE_URL", "postgresql+psycopg://wifi:devonly@127.0.0.1:5432/wifi_test")
 assert URL.rsplit("/", 1)[1].split("?")[0].endswith("_test"), "The test database name must end in _test"
 os.environ |= {"DATABASE_URL": URL, "DATA_KEY": base64.b64encode(b"k" * 32).decode(), "COOKIE_SECURE": "false",
-               "RADIUS_API_TOKEN": "test-token-test-token-test-token", "RADIUS_READ_DATABASE_URL": "",
+               "RADIUS_READ_DATABASE_URL": "",
                "BACKUP_PASSPHRASE": "test-pass", "ORG_TIMEZONE": "Asia/Kolkata"}
 
 import pyotp  # noqa: E402

@@ -41,9 +41,9 @@ export function System() {
     <div className="cd">{x.services.map((s) => <div className="c" key={s.name}><div className="hd" style={{ margin: 0 }}><h3>{s.name}</h3><Tag s={s.status} /></div><p className="s">{s.detail}</p><p className="s">Checked {when(s.checked_at).toLowerCase()}</p></div>)}
       {!x.services.some((s) => s.name === "Site control") && <div className="c"><div className="hd" style={{ margin: 0 }}><h3>Site control</h3><Tag s="Not set up" /></div><p className="s">Needs a Linux machine that office Wi-Fi traffic passes through</p></div>}</div>
     <div className="hd sec" style={{ alignItems: "center" }}><h2>Aruba access points</h2>{can("settings.manage") && <button className="btn" onClick={() => drawer(<NasForm />)}>Add access point</button>}</div>
-    <Load q={nas}>{(l) => <Table head={["Name", "Address", "Disconnect port", "Last report", ""]} empty="None yet. Add the Instant virtual controller here, then run the update command on each RADIUS server."
+    <Load q={nas}>{(l) => <Table head={["Name", "Address", "Disconnect port", "Last report", ""]} empty="None yet. Add the Instant virtual controller here, and logins from it are answered a few seconds later."
       rows={l.map((n) => ({ key: n.id, cells: [<b>{n.name}</b>, <span className="mac">{n.ip}</span>, n.coa_port, when(n.last_seen_at), can("settings.manage") ? <span style={{ display: "inline-flex", gap: 8 }}><button className="btn" onClick={() => drawer(<NasForm n={n} />)}>Edit</button>
-        <button className="btn d" onClick={() => ask({ title: `Remove ${n.name}?`, text: "After the next update on the RADIUS servers, logins from this access point are refused.", button: "Remove", run: async () => { await del(`/nas/${n.id}`); refresh(); toast("Removed"); } })}>Remove</button></span> : null] }))} />}</Load>
+        <button className="btn d" onClick={() => ask({ title: `Remove ${n.name}?`, text: "Logins from this access point stop working within a few seconds.", button: "Remove", run: async () => { await del(`/nas/${n.id}`); refresh(); toast("Removed"); } })}>Remove</button></span> : null] }))} />}</Load>
     <div className="hd sec" style={{ alignItems: "center" }}><h2>Backups</h2>{can("backup.run") && <button className="btn" disabled={!x.backup_ready} onClick={() => void post("/backups").then(() => toast("Backup started. It shows here when checked."), (e) => toast(e.message))}>Back up now</button>}</div>
     <p className="s" style={{ marginBottom: 8 }}>{x.backup_ready ? "Every backup is encrypted, then restored into a test database to prove that it works. Restoring for real is done on the server." : "Set BACKUP_PASSPHRASE on the server to turn backups on."}</p>
     {x.backups.map((b) => <div className="li" key={b.id}><div><b>{when(b.at)}</b><small>{b.detail}{b.size ? `, ${size(b.size)}` : ""}</small></div><Tag s={b.verified ? "Checked" : "Failed"} tone={b.verified ? "ok" : "no"} /></div>)}</>}</Load></div>;
@@ -52,7 +52,7 @@ export function System() {
 function NasForm({ n }: { n?: Nas }) {
   const { drawer, refresh, toast } = useShell(), { err, busy, save } = useSave();
   const go = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); const f = new FormData(e.currentTarget), b = { name: f.get("name"), ip: f.get("ip"), secret: f.get("secret") || null, coa_port: Number(f.get("port")) };
-    void save(async () => { await (n ? put(`/nas/${n.id}`, b) : post("/nas", b)); refresh(); drawer(null); toast("Saved. Now run the update command on each RADIUS server."); }); };
+    void save(async () => { await (n ? put(`/nas/${n.id}`, b) : post("/nas", b)); refresh(); drawer(null); toast("Saved. The RADIUS servers use it within a few seconds."); }); };
   return <><DrawerHead><h2>{n ? "Edit access point" : "Add access point"}</h2></DrawerHead><form onSubmit={go}>{err._ && <div className="er2" role="alert">{err._}</div>}
     <Field label="Name" err={err.name}><input className="in" name="name" defaultValue={n?.name} placeholder="Instant virtual controller" required maxLength={80} /></Field>
     <Field label="IP address" err={err.ip}><input className="in" name="ip" defaultValue={n?.ip} placeholder="192.168.1.10" required /></Field>
