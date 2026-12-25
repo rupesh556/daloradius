@@ -76,7 +76,7 @@ function Panel({ me, signOut }: { me: Me; signOut: () => void }) {
       <div><header><h1>{page[1]}</h1>
         {can("alerts.view") && <Bell q={alerts} />}
         {page[0] === "vouchers" ? can("vouchers.edit") && <button className="btn p" onClick={() => drawer(<VoucherForm />)}><Icon n="plus" />New voucher</button>
-          : ["overview", "users"].includes(page[0]) && can("users.edit") && <button className="btn p" onClick={() => drawer(<UserForm />)}><Icon n="plus" />Add user</button>}
+          : page[0] === "users" && can("users.edit") && <button className="btn p" onClick={() => drawer(<UserForm />)}><Icon n="plus" />Add user</button>}
         <button className="btn out" onClick={signOut}>Sign out</button></header>
         <main key={page[0]}>{page[3]()}</main></div>
     </div>
