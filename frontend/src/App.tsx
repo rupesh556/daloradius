@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { get, post, setSignedOut, type Me } from "./api";
-import { Devices, Users, UserForm } from "./pages/Users";
+import { Users, UserForm } from "./pages/Users";
 import { Gate } from "./pages/Gate";
 import { Limits, Overview, Sessions } from "./pages/Live";
 import { Mine } from "./pages/Mine";
@@ -16,7 +16,7 @@ export const Logo = () => (
 
 const PAGES: [string, string, string, () => React.ReactNode][] = [
   ["overview", "Overview", "usage.view", () => <Overview />], ["users", "Users", "users.view", () => <Users />],
-  ["devices", "Devices and MAC", "devices.view", () => <Devices />], ["sessions", "Live sessions", "sessions.view", () => <Sessions />],
+  ["sessions", "Live sessions", "sessions.view", () => <Sessions />],
   ["limits", "Data and speed", "usage.view", () => <Limits />], ["sites", "Site control", "sites.view", () => <Sites />],
   ["vouchers", "Guest vouchers", "vouchers.view", () => <Vouchers />], ["reports", "Reports", "reports.export", () => <Reports />],
   ["alerts", "Alerts", "alerts.view", () => <Alerts />], ["audit", "Audit log", "audit.view", () => <Audit />],
@@ -76,7 +76,7 @@ function Panel({ me, signOut }: { me: Me; signOut: () => void }) {
       <div><header><h1>{page[1]}</h1>
         {can("alerts.view") && <Bell q={alerts} />}
         {page[0] === "vouchers" ? can("vouchers.edit") && <button className="btn p" onClick={() => drawer(<VoucherForm />)}><Icon n="plus" />New voucher</button>
-          : ["overview", "users", "devices"].includes(page[0]) && can("users.edit") && <button className="btn p" onClick={() => drawer(<UserForm />)}><Icon n="plus" />Add user</button>}
+          : ["overview", "users"].includes(page[0]) && can("users.edit") && <button className="btn p" onClick={() => drawer(<UserForm />)}><Icon n="plus" />Add user</button>}
         <button className="btn out" onClick={signOut}>Sign out</button></header>
         <main key={page[0]}>{page[3]()}</main></div>
     </div>

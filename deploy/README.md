@@ -72,7 +72,7 @@ not validate".
 
 - [ ] Right username, password and MAC connect
 - [ ] Wrong password, and the right password on another phone, are refused
-- [ ] The MAC reaches the panel correctly (Devices and MAC, Last seen)
+- [ ] The MAC reaches the panel correctly (Users, Manage, Last seen)
 - [ ] Live sessions shows the phone, and its data grows
 - [ ] Disconnect in the panel really disconnects the phone
 - [ ] Blocking a user disconnects them and keeps them out

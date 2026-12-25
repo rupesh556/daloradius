@@ -59,21 +59,6 @@ export function Users() {
       <Pager page={page} total={x.total} set={setPage} /></>}</Load></div>;
 }
 
-export function Devices() {
-  const [q, setQ] = useState(""), [page, setPage] = useState(1), late = useLate(q), { can, drawer, version, refresh, toast, ask } = useShell();
-  const d = useData<{ total: number; items: User[] }>(`/users?${new URLSearchParams({ q: late, page: String(page), size: String(SIZE) })}`);
-  useEffect(() => { if (version) void d.reload(); }, [version]);
-  const block = async (x: Device) => { const r = await post<{ warning: string }>(`/devices/${x.id}/block`, { blocked: !x.blocked }); refresh(); toast(r.warning || (x.blocked ? "Device allowed" : "Device blocked")); };
-  return <div className="w"><p className="s" style={{ marginBottom: 14 }}>Each user can connect only from the MAC address saved here.</p>
-    <div className="bar"><Search v={q} set={(s) => { setQ(s); setPage(1); }} label="Search MAC, owner or username" /></div>
-    <Load q={d}>{(x) => <><Table head={["Owner", "Device", "MAC address", "Last seen", "Wi-Fi access", ""]} empty={late ? "Nothing matches. Clear the search." : "No devices yet. Add a user first."}
-      rows={x.items.flatMap((u) => u.devices.map((v) => ({ key: v.id, cells: [<Who name={u.full_name} sub={u.username} onClick={() => drawer(<Details id={u.id} />)} />, v.label || "Not named", <span className="mac">{v.mac}</span>, when(v.last_seen_at),
-        <Tag s={v.blocked || u.status === "blocked" ? "blocked" : u.status === "expired" ? "expired" : "allowed"} />,
-        can("devices.edit") ? <span style={{ display: "inline-flex", gap: 8 }}><button className="btn" onClick={() => drawer(<DeviceForm d={v} owner={u} />)}>Change MAC</button>
-          <button className={`btn ${v.blocked ? "" : "d"}`} onClick={() => v.blocked ? void block(v).catch((e) => toast(e.message)) : ask({ title: "Block this device?", text: `${u.full_name}'s ${v.label || v.mac} stops working on the Wi-Fi now.`, button: "Block device", run: () => block(v) })}>{v.blocked ? "Allow" : "Block"}</button></span> : null] })))} />
-      <Pager page={page} total={x.total} set={setPage} /></>}</Load></div>;
-}
-
 const macHint = (v: string) => {
   const h = v.replace(/[^0-9a-f]/gi, "");
   return h.length === 12 && parseInt(h.slice(0, 2), 16) & 2 ? 'This looks like a private MAC that can change. Ask the user to choose "Use device MAC" on the phone.' : undefined;
@@ -98,6 +83,7 @@ export function Details({ id }: { id: number }) {
   const d = useData<UserDetail>(`/users/${id}`), sites = useData<SiteReport>(`/sites/users/${id}`);
   useEffect(() => { if (version) void d.reload(); }, [version]);
   const act = (p: Promise<{ warning?: string }>, ok: string) => p.then((r) => { refresh(); toast(r.warning || ok); });
+  const block = (x: Device) => act(post<{ warning?: string }>(`/devices/${x.id}/block`, { blocked: !x.blocked }), x.blocked ? "Device allowed" : "Device blocked");
   return <Load q={d}>{(u) => <><DrawerHead><Who name={u.full_name} sub={u.username} /></DrawerHead>
     <Tag s={u.status} /> <Tag s={u.online ? "online" : "offline"} />
     <dl>{can("users.password") && <><dt>Password</dt><dd><Secret id={u.id} name={u.full_name} /></dd></>}
@@ -110,6 +96,7 @@ export function Details({ id }: { id: number }) {
     <h2 style={{ margin: "28px 0 4px" }}>Devices</h2>
     {u.devices.map((v) => <div className="li" key={v.id}><div><b className="mac">{v.mac}</b><small>{v.label || "Not named"}, last seen {when(v.last_seen_at).toLowerCase()}</small></div>
       {v.blocked && <Tag s="blocked" />}{can("devices.edit") && <><button className="btn" onClick={() => drawer(<DeviceForm d={v} owner={u} />)}>Change</button>
+        <button className={`btn ${v.blocked ? "" : "d"}`} aria-label={`${v.blocked ? "Allow" : "Block"} ${v.mac}`} onClick={() => v.blocked ? void block(v).catch((e) => toast(e.message)) : ask({ title: "Block this device?", text: `${u.full_name}'s ${v.label || v.mac} stops working on the Wi-Fi now. Their other devices keep working.`, button: "Block device", run: () => block(v) })}>{v.blocked ? "Allow" : "Block"}</button>
         <button className="x" aria-label={`Remove ${v.mac}`} onClick={() => ask({ title: "Remove this device?", text: `${v.mac} can no longer connect.`, button: "Remove device", run: () => act(del(`/devices/${v.id}`), "Device removed") })}>×</button></>}</div>)}
     {!u.devices.length && <p className="s">No device, so this user cannot connect.</p>}
     {can("devices.edit") && u.devices.length < u.device_limit && <button className="btn" style={{ marginTop: 10 }} onClick={() => drawer(<DeviceForm owner={u} />)}>Add device</button>}
