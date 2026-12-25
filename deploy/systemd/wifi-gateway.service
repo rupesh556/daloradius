@@ -1,0 +1,27 @@
+[Unit]
+Description=Wi-Fi Manager site control
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=wifi-manager
+WorkingDirectory=/opt/wifi-manager/backend
+EnvironmentFile=/etc/wifi-manager/env
+ExecStart=/opt/wifi-manager/venv/bin/python -m app.gateway.run
+Restart=always
+RestartSec=3
+StateDirectory=wifi-manager
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_BIND_SERVICE
+
+[Install]
+WantedBy=multi-user.target

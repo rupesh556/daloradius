@@ -1,6 +1,7 @@
 """Server commands: python -m app.cli <command>"""
 import argparse
 import getpass
+import os
 import sys
 from pathlib import Path
 
@@ -25,7 +26,7 @@ def create_admin(a) -> None:
             sys.exit("This username exists")
         db.add(Staff(username=a.username.lower(), full_name=a.name, role="admin", password_hash=hash_password(pw),
                      must_change=False))
-        audit.log(db, "server", "", "Added panel account", a.username.lower(), role="admin")
+        audit.log(db, "server", "", "Added panel account", a.username.lower(), detail={"role": "admin"})
         db.commit()
     print("Admin added. Sign in to the panel to set up 2FA.")
 
@@ -43,6 +44,9 @@ def reset_2fa(a) -> None:
 
 def radius_clients(a) -> None:
     """Prints the FreeRADIUS client list from the access points saved in the panel."""
+    if secret := os.environ.get("RADIUS_STATUS_SECRET"):  # lets the panel check that this server answers
+        print(f"client panel {{\n\tipaddr = {os.environ.get('RADIUS_STATUS_FROM') or '127.0.0.1'}\n"
+              f"\tsecret = \"{secret}\"\n\tshortname = panel\n}}\n")
     with Session(engine()) as db:
         for n in db.scalars(select(Nas).order_by(Nas.id)):
             print(f"client nas-{n.id} {{\n\tipaddr = {n.ip}\n\tsecret = \"{decrypt(n.secret_enc, 'nas')}\"\n"

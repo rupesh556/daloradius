@@ -1,0 +1,25 @@
+[Unit]
+Description=Wi-Fi Manager answers for FreeRADIUS
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=wifi-manager
+WorkingDirectory=/opt/wifi-manager/backend
+EnvironmentFile=/etc/wifi-manager/env
+ExecStart=/opt/wifi-manager/venv/bin/uvicorn app.radius_api:app --host 127.0.0.1 --port 8001 --no-access-log
+Restart=always
+RestartSec=3
+StateDirectory=wifi-manager
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -8,10 +8,10 @@ from .util import utcnow
 
 
 def log(db: Session, actor: str, role: str, action: str, target: str = "", ip: str = "",
-        ok: bool = True, **detail) -> None:
+        ok: bool = True, detail: dict | None = None) -> None:
     """Added to the caller's transaction, so a change and its record are saved together."""
     db.add(AuditLog(actor=actor, role=role, action=action, target=target[:253], ip=ip, ok=ok,
-                    detail=detail))
+                    detail=detail or {}))
 
 
 def alert(db: Session, severity: str, key: str, message: str, cooldown_hours: float = 24) -> bool:

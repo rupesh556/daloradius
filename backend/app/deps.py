@@ -31,8 +31,8 @@ class Actor:
     ip: str
     db: Session
 
-    def log(self, action: str, target: str = "", ok: bool = True, **detail) -> None:
-        audit.log(self.db, self.staff.username, self.staff.role, action, target, self.ip, ok, **detail)
+    def log(self, action: str, target: str = "", /, ok: bool = True, **detail) -> None:
+        audit.log(self.db, self.staff.username, self.staff.role, action, target, self.ip, ok, detail)
 
 
 def client_ip(request: Request) -> str:

@@ -66,7 +66,7 @@ def drop(db: Session, s: WifiSession, why: str) -> coa.Result:
     """Closes our record only after the access point confirms."""
     nas = db.scalar(select(Nas).where(Nas.ip == s.nas_ip)) or db.scalar(select(Nas).order_by(Nas.id).limit(1))
     if not nas:
-        return coa.Result(False, "No access point is set up in Settings yet")
+        return coa.Result(False, "No access point is added in System health yet")
     r = coa.disconnect(nas.ip, nas.coa_port, decrypt(nas.secret_enc, "nas"), s.username, s.mac, s.acct_id)
     if r.ok or r.gone:
         s.ended_at, s.end_reason = utcnow(), why[:60]

@@ -3,7 +3,6 @@ from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile
 from openpyxl import Workbook, load_workbook
-from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -58,6 +57,23 @@ class UserIn(BaseModel):
     @classmethod
     def macs(cls, v):
         return norm_mac(v) if v else None
+
+
+class UserNew(UserIn):
+    password: str = Field(min_length=8, max_length=64)
+    mac: str
+
+    @field_validator("password", mode="before")
+    @classmethod
+    def given(cls, v):
+        return v or ""
+
+    @field_validator("mac", mode="before")
+    @classmethod
+    def mac_given(cls, v):
+        if not v:
+            raise ValueError("Enter the MAC address.")
+        return v
 
 
 def get_user(db: Session, uid: int, lock: bool = False) -> User:
@@ -171,13 +187,8 @@ def options(actor: Actor = Depends(need("users.view"))):
 
 
 @router.post("/users", status_code=201)
-def user_add(b: UserIn, actor: Actor = Depends(need("users.edit"))):
-    err = _taken(actor.db, b)
-    if not b.password:
-        err["password"] = "Use at least 8 characters."
-    if not b.mac:
-        err["mac"] = "Enter the MAC address."
-    if err:
+def user_add(b: UserNew, actor: Actor = Depends(need("users.edit"))):
+    if err := _taken(actor.db, b):
         raise HTTPException(422, err)
     u = create(actor.db, b)
     actor.log("Added user", u.username, mac=b.mac)
@@ -419,7 +430,7 @@ def user_import(file: UploadFile, commit: bool = False, actor: Actor = Depends(n
     try:
         ws = load_workbook(io.BytesIO(data), read_only=True, data_only=True).active
         rows = list(ws.iter_rows(values_only=True, max_row=5001, max_col=len(COLUMNS)))
-    except (InvalidFileException, KeyError, OSError, ValueError, Exception):
+    except Exception:  # openpyxl raises many kinds for a broken file
         raise HTTPException(422, "This is not an Excel (.xlsx) file") from None
     if not rows or [_text(c).lower() for c in rows[0]] != [c.lower() for c in COLUMNS]:
         raise HTTPException(422, "The first row does not match the template. Download the template and use it.")

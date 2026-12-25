@@ -113,6 +113,10 @@ def plan_delete(pid: int, actor: Actor = Depends(need("plans.edit"))):
     p = actor.db.get(Plan, pid)
     if not p:
         raise HTTPException(404, "Plan not found")
+    for u in actor.db.scalars(select(User).where(User.plan_id == pid)):
+        if u.deleted_at or (u.kind == "guest" and policy.state(u) in ("expired", "revoked")):
+            u.plan_id = None  # finished accounts must not hold a plan for ever
+    actor.db.flush()
     if actor.db.scalar(select(func.count()).select_from(User).where(User.plan_id == pid)):
         raise HTTPException(409, "Users still have this plan. Move them to another plan first.")
     actor.log("Removed speed plan", p.name)

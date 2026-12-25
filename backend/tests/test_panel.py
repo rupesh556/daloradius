@@ -282,3 +282,36 @@ def test_vouchers(admin, db):
     assert len({x["username"] for x in v}) == 3 and v[0]["status"] == "unused"
     assert admin.post(f"{V}/vouchers/{v[0]['id']}/revoke").json()["status"] == "revoked"
     assert admin.get(f"{V}/users").json()["total"] == 0  # guests are not in the Users list
+
+
+def test_access_points_and_accounts(admin):
+    b = {"name": "Instant", "ip": "192.168.1.10", "secret": "0123456789abcdef"}
+    nid = admin.post(f"{V}/nas", json=b).json()["id"]
+    assert admin.post(f"{V}/nas", json=b).status_code == 422
+    assert admin.put(f"{V}/nas/{nid}", json=b | {"ip": "192.168.1.11", "secret": None}).status_code == 200
+    assert "0123456789abcdef" not in admin.get(f"{V}/nas").text + admin.get(f"{V}/audit").text
+    assert admin.delete(f"{V}/nas/{nid}").status_code == 200
+    r = admin.post(f"{V}/auth/staff", json={"username": "op.one", "full_name": "Op", "role": "operator",
+                                            "password": "first-password"})
+    assert r.status_code == 201
+    c = TestClient(app, headers=HDR)
+    c.post(f"{V}/auth/login", json={"username": "op.one", "password": "first-password"})
+    key = c.post(f"{V}/auth/totp/start").json()["secret"]
+    c.post(f"{V}/auth/totp", json={"code": pyotp.TOTP(key).now()})
+    assert c.get(f"{V}/users").status_code == 403  # own password first
+    assert c.post(f"{V}/auth/password", json={"current": "first-password", "new": "my-own-password"}).status_code == 200
+    assert c.get(f"{V}/users").status_code == 200
+    body = {"disabled": True, "my_password": PW, "my_code": pyotp.TOTP(admin.secret).now()}
+    assert admin.patch(f"{V}/auth/staff/{r.json()['id']}", json=body).status_code == 200
+    assert c.get(f"{V}/users").status_code == 401  # signed out at once
+
+
+def test_plans(admin, make):
+    r = admin.post(f"{V}/plans", json={"name": "5 Mbps", "down_kbps": 5000, "up_kbps": 5000})
+    assert "aruba_role" in r.json()["detail"]
+    pid = admin.post(f"{V}/plans", json={"name": "5 Mbps", "down_kbps": 5000, "aruba_role": "wifi-5m"}).json()["id"]
+    u = make(plan_id=pid)
+    assert admin.delete(f"{V}/plans/{pid}").status_code == 409
+    assert admin.put(f"{V}/plans/{pid}", json={"name": "5 Mbps", "down_kbps": 6000, "aruba_role": "wifi-5m"}).is_success
+    admin.delete(f"{V}/users/{u.id}")
+    assert admin.delete(f"{V}/plans/{pid}").status_code == 200

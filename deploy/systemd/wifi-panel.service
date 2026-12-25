@@ -1,0 +1,25 @@
+[Unit]
+Description=Wi-Fi Manager panel API
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+User=wifi-manager
+WorkingDirectory=/opt/wifi-manager/backend
+EnvironmentFile=/etc/wifi-manager/env
+ExecStart=/opt/wifi-manager/venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 2 --proxy-headers --forwarded-allow-ips 127.0.0.1
+Restart=always
+RestartSec=3
+StateDirectory=wifi-manager
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+
+[Install]
+WantedBy=multi-user.target
