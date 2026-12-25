@@ -36,6 +36,13 @@ function Panel({ me, signOut }: { me: Me; signOut: () => void }) {
   const alerts = useData<{ unread: number }>("/alerts", 30_000), live = useData<{ items: unknown[] }>("/sessions", 30_000);
   useEffect(() => { document.title = page[1] + " - Wi-Fi Manager"; drawer(null); }, [page[0]]);
   useEffect(() => { if (version) { void alerts.reload(); void live.reload(); } }, [version]);
+  useEffect(() => {  // the pages refresh themselves, so the server alone cannot tell that nobody is there
+    let last = Date.now();
+    const seen = () => { last = Date.now(); }, on = ["pointerdown", "keydown", "wheel", "touchstart"];
+    on.forEach((e) => addEventListener(e, seen, { passive: true }));
+    const i = setInterval(() => { if (Date.now() - last > 30 * 60_000) signOut(); }, 15_000);
+    return () => { clearInterval(i); on.forEach((e) => removeEventListener(e, seen)); };
+  }, []);
   const badge: Record<string, number | undefined> = { alerts: alerts.data?.unread, sessions: live.data?.items.length };
   return (
     <div className="app">

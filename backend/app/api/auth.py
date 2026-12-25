@@ -35,6 +35,12 @@ class NewPassword(BaseModel):
     new: str = Field(min_length=12, max_length=200)
 
 
+def lock_keys(kind: str, name: str, ip: str) -> tuple[tuple[str, int], ...]:
+    """Locks one address quickly. The account itself locks only after many more wrong attempts,
+    so one person cannot keep an admin out by typing wrong passwords."""
+    return (f"{kind}:{name}@{ip}", MAX_FAILS), (f"ip:{ip}", 20), (f"{kind}:{name}", 50)
+
+
 def throttle_check(db: Session, *keys: str) -> None:
     now = utcnow()
     for k in keys:
@@ -69,11 +75,11 @@ def start_session(db: Session, response: Response, staff_id=None, user_id=None, 
 def confirm(actor: Actor, password: str, code: str) -> None:
     """Ask for password and 2FA again before a dangerous step."""
     s, db = actor.staff, actor.db
-    key = f"staff:{s.username}"
-    throttle_check(db, key)
+    keys = lock_keys("staff", s.username, actor.ip)
+    throttle_check(db, *(k for k, _ in keys))
     step = check_totp(decrypt(s.totp_enc, "totp"), code, s.totp_last_step) if s.totp_enc else None
     if not check_password(s.password_hash, password) or not step:
-        throttle_fail(db, (key, MAX_FAILS))
+        throttle_fail(db, *keys)
         db.commit()
         raise HTTPException(403, "Password or 2FA code is wrong")
     s.totp_last_step = step
@@ -82,11 +88,11 @@ def confirm(actor: Actor, password: str, code: str) -> None:
 @router.post("/login")
 def login(b: Login, request: Request, response: Response, db: Session = Depends(get_db)):
     name, ip = b.username.strip().lower(), client_ip(request)
-    keys = (f"staff:{name}", f"ip:{ip}")
-    throttle_check(db, *keys)
+    keys = lock_keys("staff", name, ip)
+    throttle_check(db, *(k for k, _ in keys))
     s = db.scalar(select(Staff).where(Staff.username == name))
     if not check_password(s.password_hash if s else None, b.password) or s.disabled:
-        throttle_fail(db, (keys[0], MAX_FAILS), (keys[1], 20))
+        throttle_fail(db, *keys)
         audit.log(db, name, "", "Panel sign-in failed", ip=ip, ok=False)
         db.commit()
         raise HTTPException(401, "Username or password is wrong")
@@ -144,10 +150,10 @@ def change_password(b: NewPassword, actor: Actor = Depends(staff_partial), ws: W
     s, db = actor.staff, actor.db
     if not ws.mfa_ok:
         raise HTTPException(401, "Enter your 2FA code")
-    key = f"staff:{s.username}"
-    throttle_check(db, key)
+    keys = lock_keys("staff", s.username, actor.ip)
+    throttle_check(db, *(k for k, _ in keys))
     if not check_password(s.password_hash, b.current):
-        throttle_fail(db, (key, MAX_FAILS))
+        throttle_fail(db, *keys)
         db.commit()
         raise HTTPException(422, {"current": "This is not your current password."})
     if b.new == b.current:

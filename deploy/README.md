@@ -33,6 +33,12 @@ sudo bash -c 'set -a; . /etc/wifi-manager/env; cd /opt/wifi-manager/backend && .
 - Keep `/etc/freeradius/3.0/certs/wifi-ca.key` offline and delete it from the
   server. Phones need only `wifi-ca.pem`.
 
+- Close everything else with the firewall. Replace the network with the office's:
+  ```bash
+  sudo ufw allow OpenSSH && sudo ufw allow from 192.168.1.0/24 to any port 80,443 proto tcp && sudo ufw allow from 192.168.1.0/24 to any port 1812,1813 proto udp && sudo ufw enable
+  ```
+- Never forward the panel's ports from the internet router. Use a VPN from outside.
+
 ## 2. Aruba Instant
 
 **Not tested on the real AP-225 yet.** The names below may differ in 6.5.4.10.
@@ -161,6 +167,9 @@ cd backend && pip install -r requirements-dev.txt && pytest
 ```bash
 cd frontend && npm ci && npm run build
 ```
+
+`requirements.lock` holds the exact tested versions that servers install. After
+changing it, run `pip-audit -r requirements.lock`.
 
 Building needs Node 22, which Ubuntu 24.04 does not have, so `frontend/dist` is
 kept in the repository. Build and commit it after every change to the panel.

@@ -2,6 +2,7 @@ import base64
 import hashlib
 import hmac
 import secrets
+import threading
 import time
 
 import pyotp
@@ -14,6 +15,7 @@ from .config import settings
 
 _ph = PasswordHasher()
 _DUMMY = _ph.hash("not-a-real-password")
+_slots = threading.BoundedSemaphore(4)  # each check uses 64 MB, so a flood of sign-ins must not fill the memory
 CODE_CHARS = "abcdefghjkmnpqrstuvwxyz23456789"
 
 
@@ -24,7 +26,8 @@ def hash_password(p: str) -> str:
 def check_password(stored: str | None, p: str) -> bool:
     """Takes the same time whether or not the account exists."""
     try:
-        return _ph.verify(stored or _DUMMY, p) and stored is not None
+        with _slots:
+            return _ph.verify(stored or _DUMMY, p) and stored is not None
     except (VerificationError, InvalidHashError):
         return False
 

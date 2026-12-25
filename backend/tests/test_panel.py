@@ -315,3 +315,29 @@ def test_plans(admin, make):
     assert admin.put(f"{V}/plans/{pid}", json={"name": "5 Mbps", "down_kbps": 6000, "aruba_role": "wifi-5m"}).is_success
     admin.delete(f"{V}/users/{u.id}")
     assert admin.delete(f"{V}/plans/{pid}").status_code == 200
+
+
+def test_sign_in_lock_is_per_address(admin, monkeypatch):
+    from app.api import auth
+    ip = ["10.9.9.9"]
+    monkeypatch.setattr(auth, "client_ip", lambda r: ip[0])
+    c = TestClient(app, headers=HDR)
+    name = admin.get(f"{V}/auth/me").json()["username"]
+    bad = lambda: c.post(f"{V}/auth/login", json={"username": name, "password": "wrong"}).status_code
+    assert [bad() for _ in range(6)] == [401] * 5 + [429]
+    ip[0] = "10.9.9.10"  # the real admin, on another computer, can still sign in
+    assert c.post(f"{V}/auth/login", json={"username": name, "password": PW}).status_code == 200
+
+
+def test_odd_text_is_refused_cleanly():
+    c = TestClient(app, headers=HDR, raise_server_exceptions=False)
+    for p in ("auth/login", "me/login"):
+        assert c.post(f"{V}/{p}", json={"username": "a\x00b", "password": "x"}).status_code in (401, 422)
+
+
+def test_large_requests_are_refused_before_sign_in():
+    c = TestClient(app, headers=HDR)
+    assert c.post(f"{V}/auth/login", content=b"0" * 70_000).status_code == 413
+    assert c.post(f"{V}/auth/login", content=(b"0" * 9_000 for _ in range(9))).status_code == 413
+    assert c.post(f"{V}/users-import", files={"file": b"0" * 1_000_000}).status_code == 401
+    assert c.post(f"{V}/users-import", files={"file": b"0" * 6_100_000}).status_code == 413

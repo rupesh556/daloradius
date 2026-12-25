@@ -12,7 +12,7 @@ from ..deps import client_ip, web_session, wifi_user
 from ..models import LoginEvent, UsageDaily, User, WebSession, WifiSession
 from ..security import decrypt, encrypt
 from ..util import local_day
-from .auth import Login, start_session, throttle_check, throttle_fail
+from .auth import Login, lock_keys, start_session, throttle_check, throttle_fail
 import hmac
 
 router = APIRouter(prefix="/me", tags=["me"])
@@ -21,12 +21,12 @@ router = APIRouter(prefix="/me", tags=["me"])
 @router.post("/login")
 def login(b: Login, request: Request, response: Response, db: Session = Depends(get_db)):
     name, ip = b.username.strip().lower(), client_ip(request)
-    keys = (f"user:{name}", f"ip:{ip}")
-    throttle_check(db, *keys)
+    keys = lock_keys("user", name, ip)
+    throttle_check(db, *(k for k, _ in keys))
     u = db.scalar(select(User).where(User.username == name, User.kind == "user", User.deleted_at.is_(None)))
     stored = decrypt(u.password_enc, "wifi") if u else ""
     if not hmac.compare_digest(stored.encode(), b.password.encode()) or not u or u.status != "active":
-        throttle_fail(db, (keys[0], 5), (keys[1], 20))
+        throttle_fail(db, *keys)
         db.commit()
         raise HTTPException(401, "Username or password is wrong")
     start_session(db, response, user_id=u.id, mfa=True)
@@ -64,10 +64,10 @@ class NewPassword(BaseModel):
 @router.post("/password")
 def password(b: NewPassword, request: Request, u: User = Depends(wifi_user), ws: WebSession = Depends(web_session),
              db: Session = Depends(get_db)):
-    key = f"user:{u.username}"
-    throttle_check(db, key)
+    keys = lock_keys("user", u.username, client_ip(request))
+    throttle_check(db, *(k for k, _ in keys))
     if not hmac.compare_digest(decrypt(u.password_enc, "wifi").encode(), b.current.encode()):
-        throttle_fail(db, (key, 5))
+        throttle_fail(db, *keys)
         db.commit()
         raise HTTPException(422, {"current": "This is not your current password."})
     if not b.new.isprintable():

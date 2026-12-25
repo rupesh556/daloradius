@@ -4,7 +4,7 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import DataError, OperationalError
 
 from .api import auth, me, network, system, users
 from .db import engine
@@ -33,6 +33,36 @@ async def guard(request: Request, call_next):
     return r
 
 
+class BodyLimit:
+    """Refuses large requests while they arrive, before sign-in is checked, so they cannot fill the memory."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        limit = 6_000_000 if scope["path"] == "/api/v1/users-import" else 64_000
+        parts, size, more = [], 0, True
+        while more:
+            m = await receive()
+            if m["type"] != "http.request":
+                return
+            parts.append(m.get("body", b""))
+            size, more = size + len(parts[-1]), m.get("more_body", False)
+            if size > limit:
+                return await JSONResponse({"detail": "The request is too large"}, 413,
+                                          {"Connection": "close"})(scope, receive, send)
+        body = iter([{"type": "http.request", "body": b"".join(parts), "more_body": False}])
+
+        async def replay():
+            return next(body, None) or await receive()
+        await self.app(scope, replay, send)
+
+
+app.add_middleware(BodyLimit)
+
+
 @app.exception_handler(RequestValidationError)
 async def invalid(_: Request, e: RequestValidationError):
     """{"detail": {field: message}}, and never the value that was typed."""
@@ -48,6 +78,11 @@ async def invalid(_: Request, e: RequestValidationError):
 async def no_db(_: Request, e: OperationalError):
     logger.error("Database not reachable")
     return JSONResponse({"detail": "The database is not reachable. Try again in a minute."}, 503)
+
+
+@app.exception_handler(DataError)
+async def bad_text(_: Request, e: DataError):
+    return JSONResponse({"detail": "The request holds characters that cannot be saved."}, 422)
 
 
 @app.get("/health/live")

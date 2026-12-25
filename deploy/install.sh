@@ -23,7 +23,7 @@ id wifi-manager &>/dev/null || useradd --system --home /var/lib/wifi-manager --s
 install -d -m 755 "$app"; install -d -m 750 -g wifi-manager "$etc"
 rsync -a --delete --chown=root:root --chmod=a+rX,go-w --exclude .git --exclude node_modules --exclude /venv --exclude .env "$src/" "$app/"
 [[ -d $app/venv ]] || /usr/bin/python3 -m venv "$app/venv"
-"$app/venv/bin/pip" install -q -r "$app/backend/requirements.txt"
+"$app/venv/bin/pip" install -q -r "$app/backend/requirements.lock"
 
 if [[ ! -e $etc/env ]]; then
 	[[ $role == main ]] || { echo "Copy $etc/env from the main server first. See deploy/README.md"; exit 1; }
@@ -52,7 +52,7 @@ if [[ $role == main ]]; then
 	# Keep local changes to the site file (allowed networks, name) when upgrading.
 	[[ -e /etc/apache2/sites-available/wifi-manager.conf ]] || \
 		sed "s|wifi.office.local|$name|" "$app/deploy/apache2-wifi-manager.conf" > /etc/apache2/sites-available/wifi-manager.conf
-	a2enmod -q ssl headers proxy proxy_http; a2dissite -q 000-default || true; a2ensite -q wifi-manager
+	a2enmod -q ssl headers proxy proxy_http; a2dissite -q 000-default || true; a2dismod -q -f status autoindex; a2disconf -q serve-cgi-bin javascript-common 2>/dev/null || true; a2ensite -q wifi-manager
 	apache2ctl configtest; systemctl enable --now apache2; systemctl reload apache2
 	units+=(wifi-panel wifi-worker)
 fi
