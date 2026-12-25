@@ -5,6 +5,7 @@
 #   deploy/install.sh gateway   site control (copy /etc/wifi-manager/env first)
 # Safe to run again after "git pull" to upgrade.
 set -euo pipefail
+umask 022
 role=${1:-}; name=${WM_NAME:-wifi.office.local}
 [[ $role =~ ^(main|radius2|gateway)$ ]] || { sed -n '3,6p' "$0"; exit 1; }
 . /etc/os-release; [[ $VERSION_ID == 24.04 ]] || { echo "This needs Ubuntu 24.04, but this is $PRETTY_NAME"; exit 1; }
@@ -20,8 +21,8 @@ apt-get update -q; apt-get install -y -q "${pk[@]}"
 
 id wifi-manager &>/dev/null || useradd --system --home /var/lib/wifi-manager --shell /usr/sbin/nologin wifi-manager
 install -d -m 755 "$app"; install -d -m 750 -g wifi-manager "$etc"
-rsync -a --delete --exclude .git --exclude node_modules --exclude /venv --exclude .env "$src/" "$app/"
-[[ -d $app/venv ]] || python3 -m venv "$app/venv"
+rsync -a --delete --chown=root:root --chmod=a+rX,go-w --exclude .git --exclude node_modules --exclude /venv --exclude .env "$src/" "$app/"
+[[ -d $app/venv ]] || /usr/bin/python3 -m venv "$app/venv"
 "$app/venv/bin/pip" install -q -r "$app/backend/requirements.txt"
 
 if [[ ! -e $etc/env ]]; then
