@@ -1,0 +1,56 @@
+# Talks to our own RADIUS API on this same server (127.0.0.1 only).
+rest {
+	connect_uri = "http://127.0.0.1:8001"
+	connect_timeout = 3.0
+
+	authorize {
+		uri = "${..connect_uri}/authorize"
+		method = 'post'
+		body = 'json'
+		timeout = 5.0
+	}
+	post-auth {
+		uri = "${..connect_uri}/accepted"
+		method = 'post'
+		body = 'json'
+		timeout = 5.0
+	}
+	accounting {
+		uri = "${..connect_uri}/accounting"
+		method = 'post'
+		body = 'json'
+		timeout = 5.0
+	}
+	pool {
+		start = 0
+		min = 0
+		max = 32
+		spare = 8
+		uses = 0
+		retry_delay = 1
+		lifetime = 0
+		idle_timeout = 60
+	}
+}
+
+# Same service, used only to record why a login was refused.
+rest rest_refused {
+	connect_uri = "http://127.0.0.1:8001"
+	connect_timeout = 3.0
+	post-auth {
+		uri = "${..connect_uri}/refused"
+		method = 'post'
+		body = 'json'
+		timeout = 5.0
+	}
+	pool {
+		start = 0
+		min = 0
+		max = 8
+		spare = 2
+		uses = 0
+		retry_delay = 1
+		lifetime = 0
+		idle_timeout = 60
+	}
+}

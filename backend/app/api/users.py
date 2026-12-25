@@ -1,0 +1,473 @@
+import io
+from datetime import date, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile
+from openpyxl import Workbook, load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
+from pydantic import BaseModel, Field, ValidationError, field_validator
+from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, selectinload
+
+from .. import policy, sessions
+from ..db import get_db
+from ..deps import Actor, need
+from ..models import Device, LoginEvent, Plan, UsageDaily, User, WebSession, WifiSession
+from ..security import decrypt, encrypt
+from ..util import day_end, day_start, local_day, norm_mac, private_mac, utcnow
+
+router = APIRouter(tags=["users"])
+USERNAME = r"^[a-z0-9._-]{3,32}$"
+
+
+class UserIn(BaseModel):
+    full_name: str = Field(min_length=1, max_length=120)
+    username: str = Field(pattern=USERNAME)
+    password: str | None = Field(None, min_length=8, max_length=64)
+    team: str = Field("", max_length=80)
+    department: str = Field(min_length=1, max_length=80)
+    description: str = Field("", max_length=300)
+    mac: str | None = None
+    device_label: str = Field("", max_length=80)
+    plan_id: int | None = None
+    quota_mb: int = Field(0, ge=0, le=100_000_000)
+    quota_period: str = Field("day", pattern="^(day|week|month|total)$")
+    quota_action: str = Field("block", pattern="^(block|notify)$")
+    device_limit: int = Field(1, ge=1, le=10)
+    starts_on: date | None = None
+    expires_on: date | None = None
+
+    @field_validator("full_name", "team", "department", "description", mode="before")
+    @classmethod
+    def strip(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+    @field_validator("username", mode="before")
+    @classmethod
+    def lower(cls, v):
+        return v.strip().lower() if isinstance(v, str) else v
+
+    @field_validator("password")
+    @classmethod
+    def printable(cls, v):
+        if v is not None and not v.isprintable():
+            raise ValueError("Use ordinary letters, numbers and signs.")
+        return v
+
+    @field_validator("mac")
+    @classmethod
+    def macs(cls, v):
+        return norm_mac(v) if v else None
+
+
+def get_user(db: Session, uid: int, lock: bool = False) -> User:
+    q = select(User).where(User.id == uid, User.kind == "user", User.deleted_at.is_(None))
+    u = db.scalar(q.with_for_update(of=User) if lock else q)
+    if not u:
+        raise HTTPException(404, "User not found")
+    return u
+
+
+def today_usage(db: Session) -> dict[int, int]:
+    return dict(db.execute(select(UsageDaily.user_id, func.sum(UsageDaily.up_bytes + UsageDaily.down_bytes))
+                           .where(UsageDaily.day == local_day()).group_by(UsageDaily.user_id)).all())
+
+
+def user_out(u: User, used: int = 0, online: bool = False) -> dict:
+    return {"id": u.id, "username": u.username, "full_name": u.full_name, "team": u.team,
+            "department": u.department, "description": u.description, "status": policy.state(u),
+            "plan_id": u.plan_id, "plan": u.plan.name if u.plan else "No limit", "quota_mb": u.quota_mb,
+            "quota_period": u.quota_period, "quota_action": u.quota_action, "device_limit": u.device_limit,
+            "starts_on": local_day(u.starts_at) if u.starts_at else None,
+            "expires_on": local_day(u.expires_at) if u.expires_at else None, "used_today": int(used),
+            "online": online, "devices": [device_out(d) for d in u.devices]}
+
+
+def device_out(d: Device) -> dict:
+    return {"id": d.id, "mac": d.mac, "label": d.label, "blocked": d.blocked, "private_mac": private_mac(d.mac),
+            "last_seen_at": d.last_seen_at}
+
+
+def _taken(db: Session, b: UserIn, uid: int | None = None, device_id: int | None = None) -> dict:
+    err = {}
+    if db.scalar(select(User.id).where(User.username == b.username, User.id != (uid or 0))):
+        err["username"] = "This username is already taken."
+    if b.mac and (o := db.scalar(select(Device).where(Device.mac == b.mac, Device.guest.is_(False),
+                                                      Device.id != (device_id or 0)))):
+        if o.user_id != uid or device_id:
+            err["mac"] = f"This MAC already belongs to {o.user.full_name}."
+    if b.plan_id and not db.get(Plan, b.plan_id):
+        err["plan_id"] = "Choose a plan from the list."
+    if b.starts_on and b.expires_on and b.starts_on > b.expires_on:
+        err["expires_on"] = "The expiry date is before the start date."
+    return err
+
+
+FIELDS = ("full_name", "username", "team", "department", "description", "plan_id", "quota_mb", "quota_period",
+          "quota_action", "device_limit")
+
+
+def _apply(u: User, b: UserIn) -> None:
+    for f in FIELDS:
+        setattr(u, f, getattr(b, f))
+    u.starts_at = day_start(b.starts_on) if b.starts_on else None
+    u.expires_at = day_end(b.expires_on) if b.expires_on else None
+
+
+def create(db: Session, b: UserIn) -> User:
+    u = User(kind="user", status="active", password_enc=encrypt(b.password, "wifi"))
+    _apply(u, b)
+    if b.mac:
+        u.devices.append(Device(mac=b.mac, label=b.device_label))
+    db.add(u)
+    db.flush()
+    return u
+
+
+def save(db: Session) -> None:
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Someone else just used the same username or MAC. Reload and try again.") from None
+
+
+@router.get("/users")
+def user_list(actor: Actor = Depends(need("users.view")), q: str = "", status: str = "",
+              sort: str = Query("name", pattern="^(name|used|created)$"), page: int = Query(1, ge=1),
+              size: int = Query(50, ge=1, le=200)):
+    db, now = actor.db, utcnow()
+    used = (select(UsageDaily.user_id, func.sum(UsageDaily.up_bytes + UsageDaily.down_bytes).label("b"))
+            .where(UsageDaily.day == local_day()).group_by(UsageDaily.user_id).subquery())
+    s = (select(User, func.coalesce(used.c.b, 0)).outerjoin(used, used.c.user_id == User.id)
+         .where(User.kind == "user", User.deleted_at.is_(None)))
+    if q.strip():
+        like = "%" + q.strip().lower().replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_") + "%"
+        bare = like.replace(":", "").replace("-", "").upper()
+        cols = (User.full_name, User.username, User.team, User.department, User.description)
+        s = s.where(or_(*(func.lower(c).like(like) for c in cols), User.devices.any(or_(
+            func.lower(Device.mac).like(like), func.replace(Device.mac, ":", "").like(bare)))))
+    expired = User.expires_at.is_not(None) & (User.expires_at <= now)
+    if status == "blocked":
+        s = s.where(User.status == "blocked")
+    elif status == "expired":
+        s = s.where(User.status == "active", expired)
+    elif status == "active":
+        s = s.where(User.status == "active", or_(User.expires_at.is_(None), User.expires_at > now))
+    total = db.scalar(select(func.count()).select_from(s.subquery()))
+    order = {"name": func.lower(User.full_name), "used": func.coalesce(used.c.b, 0).desc(),
+             "created": User.created_at.desc()}[sort]
+    rows = db.execute(s.options(selectinload(User.devices), selectinload(User.voucher)).order_by(order, User.id)
+                      .limit(size).offset((page - 1) * size)).all()
+    on = set(db.scalars(select(WifiSession.user_id).where(WifiSession.ended_at.is_(None))))
+    return {"total": total, "items": [user_out(u, b, u.id in on) for u, b in rows]}
+
+
+@router.get("/users/options")
+def options(actor: Actor = Depends(need("users.view"))):
+    base = select(User).where(User.kind == "user", User.deleted_at.is_(None)).subquery()
+    get = lambda c: list(actor.db.scalars(select(c).distinct().where(c != "").order_by(c)))
+    return {"teams": get(base.c.team), "departments": get(base.c.department)}
+
+
+@router.post("/users", status_code=201)
+def user_add(b: UserIn, actor: Actor = Depends(need("users.edit"))):
+    err = _taken(actor.db, b)
+    if not b.password:
+        err["password"] = "Use at least 8 characters."
+    if not b.mac:
+        err["mac"] = "Enter the MAC address."
+    if err:
+        raise HTTPException(422, err)
+    u = create(actor.db, b)
+    actor.log("Added user", u.username, mac=b.mac)
+    save(actor.db)
+    return user_out(u)
+
+
+@router.get("/users/{uid}")
+def user_get(uid: int, actor: Actor = Depends(need("users.view"))):
+    db, u = actor.db, get_user(actor.db, uid)
+    since = local_day() - timedelta(days=6)
+    per = dict(db.execute(select(UsageDaily.day, func.sum(UsageDaily.up_bytes + UsageDaily.down_bytes))
+                          .where(UsageDaily.user_id == uid, UsageDaily.day >= since).group_by(UsageDaily.day)).all())
+    days = [since + timedelta(days=i) for i in range(7)]
+    logins = db.scalars(select(LoginEvent).where(LoginEvent.user_id == uid).order_by(LoginEvent.id.desc()).limit(10))
+    return user_out(u, per.get(local_day(), 0), bool(sessions.open_sessions(db, uid))) | {
+        "history": [{"day": d, "bytes": int(per.get(d, 0))} for d in days],
+        "quota_used": policy.quota_used(db, u) if u.quota_mb else 0, "blocked_sites": policy.blocked_sites(db, uid),
+        "logins": [{"at": e.at, "ok": e.ok, "reason": e.reason, "mac": e.mac} for e in logins]}
+
+
+@router.put("/users/{uid}")
+def user_edit(uid: int, b: UserIn, actor: Actor = Depends(need("users.edit"))):
+    db, u = actor.db, get_user(actor.db, uid, lock=True)
+    if err := _taken(db, b, uid):
+        raise HTTPException(422, err)
+    if b.device_limit < len(u.devices):
+        raise HTTPException(422, {"device_limit": f"This user already has {len(u.devices)} devices. Remove one first."})
+    before = {f: getattr(u, f) for f in FIELDS} | {"expires_at": str(u.expires_at)}
+    _apply(u, b)
+    after = {f: getattr(u, f) for f in FIELDS} | {"expires_at": str(u.expires_at)}
+    changed = {k: [before[k], after[k]] for k in after if before[k] != after[k]}
+    if b.password:
+        u.password_enc = encrypt(b.password, "wifi")
+        db.query(WebSession).filter(WebSession.user_id == uid).delete()
+        actor.log("Changed Wi-Fi password", u.username)
+    if changed:
+        actor.log("Edited user", u.username, changed=changed)
+    save(db)
+    # A new password, plan or username must reach a phone that is already online.
+    drop = sessions.drop_user(db, uid, "Settings changed") if (
+        b.password or {"plan_id", "username"} & changed.keys()) else {"error": ""}
+    db.commit()
+    return user_out(u) | {"warning": drop["error"]}
+
+
+@router.get("/users/{uid}/password")
+def user_password(uid: int, response: Response, actor: Actor = Depends(need("users.password"))):
+    u = get_user(actor.db, uid)
+    actor.log("Viewed Wi-Fi password", u.username)
+    actor.db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return {"password": decrypt(u.password_enc, "wifi")}
+
+
+class StatusIn(BaseModel):
+    status: str = Field(pattern="^(active|blocked)$")
+    expires_on: date | None = None
+
+
+@router.post("/users/{uid}/status")
+def user_status(uid: int, b: StatusIn, actor: Actor = Depends(need("users.block"))):
+    db, u = actor.db, get_user(actor.db, uid, lock=True)
+    was = policy.state(u)
+    u.status = b.status
+    if b.status == "active" and was == "expired":  # renewing: use the new date, or no expiry
+        if b.expires_on and b.expires_on < local_day():
+            raise HTTPException(422, {"expires_on": "Choose today or a later date."})
+        u.expires_at = day_end(b.expires_on) if b.expires_on else None
+    actor.log("Blocked user" if b.status == "blocked" else "Made user active", u.username, was=was)
+    if b.status == "blocked":
+        db.query(WebSession).filter(WebSession.user_id == uid).delete()
+    db.commit()
+    drop = sessions.drop_user(db, uid, "Account blocked") if b.status == "blocked" else {"error": ""}
+    db.commit()
+    return user_out(u) | {"warning": drop["error"]}
+
+
+class QuotaIn(BaseModel):
+    action: str = Field(pattern="^(reset|add)$")
+    add_mb: int = Field(0, ge=0, le=1_000_000)
+
+
+@router.post("/users/{uid}/quota")
+def user_quota(uid: int, b: QuotaIn, actor: Actor = Depends(need("users.edit"))):
+    u = get_user(actor.db, uid, lock=True)
+    start = policy.period_start(u.quota_period)
+    now_credit = u.quota_credit if u.quota_credit_from == start else 0
+    u.quota_credit = (policy.used_bytes(actor.db, uid, start) if b.action == "reset"
+                      else now_credit + b.add_mb * 1_000_000)
+    u.quota_credit_from = start
+    actor.log("Reset data limit" if b.action == "reset" else "Added data", u.username, add_mb=b.add_mb)
+    actor.db.commit()
+    return {"quota_used": policy.quota_used(actor.db, u)}
+
+
+@router.delete("/users/{uid}")
+def user_delete(uid: int, actor: Actor = Depends(need("users.delete"))):
+    """The name and MAC become free again; past usage and logs stay."""
+    db, u = actor.db, get_user(actor.db, uid, lock=True)
+    name = u.username
+    drop = sessions.drop_user(db, uid, "User removed")
+    u.deleted_at, u.status, u.username = utcnow(), "blocked", f"{name[:40]}~{u.id}"
+    macs = [d.mac for d in u.devices]
+    for d in list(u.devices):
+        db.delete(d)
+    db.query(WebSession).filter(WebSession.user_id == uid).delete()
+    actor.log("Removed user", name, macs=macs)
+    db.commit()
+    return {"ok": True, "warning": drop["error"]}
+
+
+# ---- Devices ----
+
+class DeviceIn(BaseModel):
+    mac: str
+    label: str = Field("", max_length=80)
+
+    @field_validator("mac")
+    @classmethod
+    def m(cls, v):
+        return norm_mac(v)
+
+
+def _mac_free(db: Session, mac: str, device_id: int = 0) -> None:
+    if o := db.scalar(select(Device).where(Device.mac == mac, Device.guest.is_(False), Device.id != device_id)):
+        raise HTTPException(422, {"mac": f"This MAC already belongs to {o.user.full_name}."})
+
+
+def _device(db: Session, did: int) -> Device:
+    d = db.scalar(select(Device).where(Device.id == did, Device.guest.is_(False)))
+    if not d:
+        raise HTTPException(404, "Device not found")
+    return d
+
+
+def _drop_mac(db: Session, mac: str, why: str) -> str:
+    bad = ""
+    for s in sessions.open_sessions(db):
+        if s.mac == mac and not (r := sessions.drop(db, s, why)).ok and not r.gone:
+            bad = r.message
+    return bad
+
+
+@router.post("/users/{uid}/devices", status_code=201)
+def device_add(uid: int, b: DeviceIn, actor: Actor = Depends(need("devices.edit"))):
+    u = get_user(actor.db, uid, lock=True)
+    if len(u.devices) >= u.device_limit:
+        raise HTTPException(422, {"mac": f"This user may have {u.device_limit} device(s). Raise the limit first."})
+    _mac_free(actor.db, b.mac)
+    d = Device(user_id=uid, mac=b.mac, label=b.label.strip())
+    actor.db.add(d)
+    actor.log("Added device", u.username, mac=b.mac)
+    save(actor.db)
+    return device_out(d)
+
+
+@router.put("/devices/{did}")
+def device_edit(did: int, b: DeviceIn, actor: Actor = Depends(need("devices.edit"))):
+    db, d = actor.db, _device(actor.db, did)
+    old = d.mac
+    _mac_free(db, b.mac, did)
+    d.mac, d.label = b.mac, b.label.strip()
+    actor.log("Changed MAC address" if old != b.mac else "Renamed device", d.user.username, before=old, after=b.mac)
+    save(db)
+    warn = _drop_mac(db, old, "MAC address changed") if old != b.mac else ""
+    db.commit()
+    return device_out(d) | {"warning": warn}
+
+
+class BlockIn(BaseModel):
+    blocked: bool
+
+
+@router.post("/devices/{did}/block")
+def device_block(did: int, b: BlockIn, actor: Actor = Depends(need("devices.edit"))):
+    db, d = actor.db, _device(actor.db, did)
+    d.blocked = b.blocked
+    actor.log("Blocked device" if b.blocked else "Allowed device", d.user.username, mac=d.mac)
+    db.commit()
+    warn = _drop_mac(db, d.mac, "Device blocked") if b.blocked else ""
+    db.commit()
+    return device_out(d) | {"warning": warn}
+
+
+@router.delete("/devices/{did}")
+def device_delete(did: int, actor: Actor = Depends(need("devices.edit"))):
+    db, d = actor.db, _device(actor.db, did)
+    mac = d.mac
+    actor.log("Removed device", d.user.username, mac=mac)
+    db.delete(d)
+    db.commit()
+    warn = _drop_mac(db, mac, "Device removed")
+    db.commit()
+    return {"ok": True, "warning": warn}
+
+
+# ---- Excel import ----
+
+COLUMNS = ["Full name", "Username", "Password", "Team", "Department", "Description", "MAC address", "Speed plan",
+           "Daily data GB", "Expiry date"]
+
+
+@router.get("/users-import/template")
+def template(actor: Actor = Depends(need("users.import"))):
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Users"
+    ws.append(COLUMNS)
+    for i, w in enumerate([24, 20, 18, 18, 18, 30, 20, 14, 14, 14]):
+        ws.column_dimensions[chr(65 + i)].width = w
+    for row in ws.iter_rows(min_row=2, max_row=1001):  # text, so Excel does not reshape MACs and passwords
+        for c in (row[1], row[2], row[6]):
+            c.number_format = "@"
+    out = io.BytesIO()
+    wb.save(out)
+    return Response(out.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": "attachment; filename=wifi-users-template.xlsx"})
+
+
+def _text(v) -> str:
+    if v is None:
+        return ""
+    return str(int(v)) if isinstance(v, float) and v.is_integer() else str(v).strip()
+
+
+MESSAGES = {"full_name": "Full name is missing", "username": "Username needs 3 to 32 letters, numbers, dots or dashes",
+            "password": "Password needs 8 to 64 ordinary characters", "department": "Department is missing",
+            "mac": "MAC address is not right", "expires_on": "Expiry date is not right",
+            "quota_mb": "Daily data is not right"}
+
+
+@router.post("/users-import")
+def user_import(file: UploadFile, commit: bool = False, actor: Actor = Depends(need("users.import"))):
+    """All or nothing: with any wrong row, nothing is added."""
+    db, data = actor.db, file.file.read(5_000_001)
+    if len(data) > 5_000_000:
+        raise HTTPException(413, "The file is larger than 5 MB")
+    try:
+        ws = load_workbook(io.BytesIO(data), read_only=True, data_only=True).active
+        rows = list(ws.iter_rows(values_only=True, max_row=5001, max_col=len(COLUMNS)))
+    except (InvalidFileException, KeyError, OSError, ValueError, Exception):
+        raise HTTPException(422, "This is not an Excel (.xlsx) file") from None
+    if not rows or [_text(c).lower() for c in rows[0]] != [c.lower() for c in COLUMNS]:
+        raise HTTPException(422, "The first row does not match the template. Download the template and use it.")
+    plans = {p.name.lower(): p.id for p in db.scalars(select(Plan))}
+    seen: dict[str, dict[str, int]] = {"username": {}, "mac": {}}
+    good, errors = [], []
+    for n, row in enumerate(rows[1:], 2):
+        r = list(row) + [None] * (len(COLUMNS) - len(row))
+        if not any(_text(c) for c in r):
+            continue
+        bad = []
+        exp = r[9].date() if hasattr(r[9], "date") else (_text(r[9]) or None)
+        try:
+            quota = round(float(_text(r[8]) or 0) * 1000)
+        except ValueError:
+            quota = -1
+        try:
+            b = UserIn(full_name=_text(r[0]), username=_text(r[1]), password=_text(r[2]), team=_text(r[3]),
+                       department=_text(r[4]), description=_text(r[5]), mac=_text(r[6]) or None, quota_mb=quota,
+                       expires_on=exp)
+        except ValidationError as e:
+            errors.append({"row": n, "errors": sorted({MESSAGES.get(str(x["loc"][0]), "Value is not right")
+                                                       for x in e.errors()})})
+            continue
+        if _text(r[7]):
+            b.plan_id = plans.get(_text(r[7]).lower())
+            if not b.plan_id:
+                bad.append(f"Speed plan \"{_text(r[7])}\" does not exist")
+        if not b.mac:
+            bad.append("MAC address is missing")
+        for k, name in (("username", "Username"), ("mac", "MAC address")):
+            v = getattr(b, k)
+            if v and v in seen[k]:
+                bad.append(f"{name} is also in row {seen[k][v]}")
+            elif v:
+                seen[k][v] = n
+        bad += _taken(db, b).values()
+        if bad:
+            errors.append({"row": n, "errors": bad})
+        else:
+            good.append(b)
+    done = 0
+    if commit and good and not errors:
+        for b in good:
+            create(db, b)
+            actor.log("Added user", b.username, mac=b.mac, source="Excel")
+        done = len(good)
+        save(db)
+    return {"ready": len(good), "errors": errors, "added": done,
+            "preview": [{"full_name": b.full_name, "username": b.username, "department": b.department, "mac": b.mac}
+                        for b in good[:20]]}
