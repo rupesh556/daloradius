@@ -8,6 +8,9 @@ from pathlib import Path
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
 from fpdf import FPDF
 from openpyxl import Workbook
+from openpyxl.cell import WriteOnlyCell
+from openpyxl.styles import Font
+from openpyxl.utils import get_column_letter
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
@@ -118,10 +121,45 @@ def _sites(db, a, b):
         [n, u, name_of(s), int(m), _mb(x)] for n, u, s, m, x in rows]
 
 
+def _summary(db, a, b):
+    """One line for each user, with everything about them in these days."""
+    use = {r[0]: r[1:] for r in db.execute(
+        select(UsageDaily.user_id, func.sum(UsageDaily.down_bytes), func.sum(UsageDaily.up_bytes))
+        .where(UsageDaily.day.between(a, b)).group_by(UsageDaily.user_id))}
+    tries = {(u, ok): n for u, ok, n in db.execute(
+        select(LoginEvent.user_id, LoginEvent.ok, func.count()).where(_between(LoginEvent.at, a, b))
+        .group_by(LoginEvent.user_id, LoginEvent.ok))}
+    minutes = func.sum(SiteUsage.active_minutes)
+    top = {u: f"{name_of(site)} ({int(m)} min)" for u, site, m in db.execute(
+        select(SiteUsage.user_id, SiteUsage.site, minutes).where(SiteUsage.day.between(a, b))
+        .group_by(SiteUsage.user_id, SiteUsage.site).order_by(SiteUsage.user_id, minutes, SiteUsage.site))}
+    rows = []
+    for u in db.scalars(select(User).where(User.kind == "user", User.deleted_at.is_(None))
+                        .order_by(User.full_name).options(selectinload(User.devices))):
+        down, up = use.get(u.id, (0, 0))
+        rows.append([u.full_name, u.username, u.team, u.department, policy.state(u).title(),
+                     ", ".join(d.mac for d in u.devices), u.plan.name if u.plan else "No limit",
+                     _mb(down), _mb(up), _mb(down + up), tries.get((u.id, True), 0), tries.get((u.id, False), 0),
+                     top.get(u.id, ""), _t(max((d.last_seen_at for d in u.devices if d.last_seen_at), default=None)),
+                     _t(u.expires_at)[:10]])
+    return ["Full name", "Username", "Team", "Department", "Status", "MAC addresses", "Speed plan", "Download MB",
+            "Upload MB", "Total MB", "Logins", "Refused", "Most used site", "Last seen", "Expiry"], rows
+
+
 REPORTS = {"users": ("Users and status", _users), "usage": ("Data by user", _usage),
            "devices": ("Data by device", lambda d, a, b: _usage(d, a, b, True)), "logins": ("Login history", _logins),
            "guests": ("Guest vouchers", _guests), "sites": ("Apps and sites by user", _sites),
            "audit": ("Admin activity", _audit)}
+
+
+PDF_PART = 500  # lines of each part in the PDF master report
+SHORT = {"Status", "Download MB", "Upload MB", "Total MB", "MB", "Logins", "Refused", "Expiry", "Role", "Result"}
+
+
+def _bold(ws, v):
+    c = WriteOnlyCell(ws, v)
+    c.font = Font(bold=True)
+    return c
 
 
 def _safe(v):
@@ -129,7 +167,7 @@ def _safe(v):
     return "'" + v if isinstance(v, str) and v[:1] in "=+-@\t\r" and v[:1] else v
 
 
-def _pdf(title: str, sub: str, head: list, rows: list) -> bytes:
+def _pdf(title: str, sub: str, parts: list) -> bytes:
     pdf = FPDF("L", format="A4")
     pdf.set_auto_page_break(True, 12)
     fonts = [("main", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
@@ -148,21 +186,35 @@ def _pdf(title: str, sub: str, head: list, rows: list) -> bytes:
     pdf.cell(0, 9, clean(title), new_x="LMARGIN", new_y="NEXT")
     pdf.set_font(family, size=9)
     pdf.cell(0, 7, clean(sub), new_x="LMARGIN", new_y="NEXT")
-    pdf.set_font(family, size=8)
     from fpdf.fonts import FontFace
-    with pdf.table(first_row_as_headings=True, line_height=5.5,
-                   headings_style=FontFace(emphasis="", fill_color=(233, 236, 253))) as t:
-        for r in [head, *rows]:
-            line = t.row()
-            for c in r:
-                line.cell(clean(c))
+    for name, head, rows, note in parts:
+        size = 6 if len(head) > 10 else 8
+        if len(parts) > 1:
+            pdf.ln(4)
+            if pdf.will_page_break(30):
+                pdf.add_page()
+            pdf.set_font(family, size=12)
+            pdf.cell(0, 8, clean(name), new_x="LMARGIN", new_y="NEXT")
+        pdf.set_font(family, size=8)
+        if note or not rows:
+            pdf.cell(0, 6, clean(note or "Nothing in these days."), new_x="LMARGIN", new_y="NEXT")
+        if not rows and len(parts) > 1:
+            continue
+        pdf.set_font(family, size=size)
+        wide = [16 if c == "MAC addresses" else 7 if c in SHORT else 10 for c in head] if size == 6 else None
+        with pdf.table(first_row_as_headings=True, line_height=size * 0.69, col_widths=wide,
+                       headings_style=FontFace(emphasis="", fill_color=(233, 236, 253))) as t:
+            for r in [head, *rows]:
+                line = t.row()
+                for c in r:
+                    line.cell(clean(c))
     return bytes(pdf.output())
 
 
 @router.get("/reports/{name}", tags=["reports"])
 def report(name: str, fmt: str = Query("csv", pattern="^(csv|xlsx|pdf)$"), start: date | None = None,
            end: date | None = None, actor: Actor = Depends(need("reports.export"))):
-    if name not in REPORTS:
+    if name != "master" and name not in REPORTS:
         raise HTTPException(404, "Report not found")
     if name == "audit" and "audit.view" not in ROLES[actor.staff.role]:
         raise HTTPException(403, "Your role does not allow this")
@@ -170,11 +222,21 @@ def report(name: str, fmt: str = Query("csv", pattern="^(csv|xlsx|pdf)$"), start
     a = start or b - timedelta(days=6)
     if a > b:
         raise HTTPException(422, {"start": "The start date is after the end date."})
-    title, fn = REPORTS[name]
-    head, rows = fn(actor.db, a, b)
-    if fmt == "pdf" and len(rows) > 3000:
+    if name == "master":  # the summary, then every report this person may see
+        title, parts = "Master report", [("Summary", *_summary(actor.db, a, b), "")]
+        if fmt != "csv":  # a CSV file holds one table only
+            parts += [(t, *fn(actor.db, a, b), "") for k, (t, fn) in REPORTS.items()
+                      if k != "audit" or "audit.view" in ROLES[actor.staff.role]]
+        if fmt == "pdf":
+            parts = [(t, h, r[:PDF_PART], f"First {PDF_PART} of {len(r)} lines. Excel has them all."
+                      if len(r) > PDF_PART else "") for t, h, r, _ in parts]
+    else:
+        title, fn = REPORTS[name]
+        parts = [(title, *fn(actor.db, a, b), "")]
+    head, rows = parts[0][1:3]
+    if name != "master" and fmt == "pdf" and len(rows) > 3000:
         raise HTTPException(422, "This report is too long for PDF. Choose fewer days, or use Excel.")
-    actor.log("Downloaded report", title, format=fmt, start=str(a), end=str(b), rows=len(rows))
+    actor.log("Downloaded report", title, format=fmt, start=str(a), end=str(b), rows=sum(len(p[2]) for p in parts))
     actor.db.commit()
     if fmt == "csv":
         s = io.StringIO()
@@ -184,15 +246,19 @@ def report(name: str, fmt: str = Query("csv", pattern="^(csv|xlsx|pdf)$"), start
         data, mime = ("\ufeff" + s.getvalue()).encode(), "text/csv; charset=utf-8"
     elif fmt == "xlsx":
         wb = Workbook(write_only=True)
-        ws = wb.create_sheet(title[:31])
-        ws.append(head)
-        for r in rows:
-            ws.append([_safe(c) for c in r])
+        for t, h, r, _ in parts:
+            ws = wb.create_sheet(t[:31])
+            ws.freeze_panes = "A2"
+            for i, c in enumerate(h, 1):
+                ws.column_dimensions[get_column_letter(i)].width = 22 if c not in SHORT else 13
+            ws.append([_bold(ws, c) for c in h])
+            for line in r:
+                ws.append([_safe(c) for c in line])
         o = io.BytesIO()
         wb.save(o)
         data, mime = o.getvalue(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     else:
-        data, mime = _pdf(title, f"{a} to {b}. Made {_t(utcnow())} ({settings().org_timezone}).", head, rows), \
+        data, mime = _pdf(title, f"{a} to {b}. Made {_t(utcnow())} ({settings().org_timezone}).", parts), \
             "application/pdf"
     return Response(data, media_type=mime, headers={
         "Content-Disposition": f"attachment; filename={name}-{a}-to-{b}.{fmt}", "Cache-Control": "no-store"})

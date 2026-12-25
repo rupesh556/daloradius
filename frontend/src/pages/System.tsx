@@ -1,10 +1,10 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { del, download, get, patch, post, put } from "../api";
-import { DrawerHead, Empty, Field, Load, Table, Tag, size, useData, useLate, useSave, useShell, when } from "../ui";
+import { DrawerHead, Empty, Field, Load, Table, Tag, size, useData, useLate, useSave, useShell, when, PasswordField } from "../ui";
 import { Search } from "./Users";
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-const REPORTS = [["users", "Users and status", "Active, blocked and expired accounts"], ["usage", "Data by user", "Download and upload totals"], ["devices", "Data by device", "Totals for each MAC address"],
+const REPORTS = [["master", "Master report", "Everything in one file: one line for each user, then all the reports below. CSV has only the user lines"], ["users", "Users and status", "Active, blocked and expired accounts"], ["usage", "Data by user", "Download and upload totals"], ["devices", "Data by device", "Totals for each MAC address"],
   ["logins", "Login history", "Accepted and refused, with the reason"], ["sites", "Apps and sites by user", "Estimated active time and data"], ["guests", "Guest vouchers", "Who used them and for how long"], ["audit", "Admin activity", "Every change and who made it"]];
 
 export function Reports() {
@@ -56,7 +56,7 @@ function NasForm({ n }: { n?: Nas }) {
   return <><DrawerHead><h2>{n ? "Edit access point" : "Add access point"}</h2></DrawerHead><form onSubmit={go}>{err._ && <div className="er2" role="alert">{err._}</div>}
     <Field label="Name" err={err.name}><input className="in" name="name" defaultValue={n?.name} placeholder="Instant virtual controller" required maxLength={80} /></Field>
     <Field label="IP address" err={err.ip}><input className="in" name="ip" defaultValue={n?.ip} placeholder="192.168.1.10" required /></Field>
-    <Field label={n ? "New shared secret (leave empty to keep it)" : "Shared secret"} err={err.secret}><input className="in" name="secret" type="password" autoComplete="new-password" /></Field>
+    <PasswordField label={n ? "New shared secret (leave empty to keep it)" : "Shared secret"} err={err.secret} name="secret" autoComplete="new-password" />
     <Field label="Disconnect port" err={err.coa_port}><input className="in" name="port" type="number" defaultValue={n?.coa_port ?? 3799} /></Field>
     <p className="s">Use the same shared secret here and in the RADIUS server settings on Aruba.</p><div className="ft"><button className="btn p" disabled={busy}>Save</button><button type="button" className="btn" onClick={() => drawer(null)}>Cancel</button></div></form></>;
 }
@@ -84,8 +84,8 @@ function StaffForm({ a }: { a?: Acc }) {
     {!a && <><Field label="Full name" err={err.full_name}><input className="in" name="full_name" required /></Field><Field label="Username" err={err.username}><input className="in" name="username" autoCapitalize="none" autoComplete="off" required /></Field></>}
     <Field label="Role"><select className="in" name="role" defaultValue={a?.role ?? "operator"}>{ROLES.map(([k, n, t]) => <option key={k} value={k}>{n}: {t}</option>)}</select></Field>
     {a && <Field label="Status"><select className="in" name="disabled" defaultValue={a.disabled ? "1" : "0"}><option value="0">Active</option><option value="1">Disabled</option></select></Field>}
-    <Field label={a ? "New password for them (leave empty to keep it)" : "First password, 12 characters or more"} err={err.new_password ?? err.password}><input className="in" name="password" type="password" autoComplete="new-password" minLength={12} required={!a} /></Field>
+    <PasswordField label={a ? "New password for them (leave empty to keep it)" : "First password, 12 characters or more"} err={err.new_password ?? err.password} name="password" autoComplete="new-password" minLength={12} required={!a} />
     {a && <><label style={{ display: "flex", gap: 10, alignItems: "center", fontWeight: 500 }}><input type="checkbox" name="r2fa" style={{ width: 18, height: 18 }} />They lost their phone: set up 2FA again</label>
-      <h2 style={{ margin: "24px 0 10px" }}>Confirm it is you</h2><div className="two"><Field label="Your password"><input className="in" name="mine" type="password" autoComplete="current-password" required /></Field><Field label="Your 2FA code"><input className="in" name="code" autoComplete="one-time-code" inputMode="numeric" required /></Field></div></>}
+      <h2 style={{ margin: "24px 0 10px" }}>Confirm it is you</h2><div className="two"><PasswordField label="Your password" name="mine" autoComplete="current-password" required /><Field label="Your 2FA code"><input className="in" name="code" autoComplete="one-time-code" inputMode="numeric" required /></Field></div></>}
     <div className="ft"><button className="btn p" disabled={busy}>{a ? "Save changes" : "Add account"}</button><button type="button" className="btn" onClick={() => drawer(null)}>Cancel</button></div></form></>;
 }

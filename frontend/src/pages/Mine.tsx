@@ -1,6 +1,6 @@
 import type { FormEvent } from "react";
 import { post } from "../api";
-import { DrawerHead, Field, Load, Meter, PERIOD, Tag, day, size, useData, useSave, useShell, when } from "../ui";
+import { DrawerHead, Load, Meter, PERIOD, Tag, day, size, useData, useSave, useShell, when, PasswordField } from "../ui";
 import { Logo } from "../App";
 
 interface Home {
@@ -13,7 +13,7 @@ function Password() {
   const { drawer, toast } = useShell(), { err, busy, save } = useSave();
   const go = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); const f = new FormData(e.currentTarget); void save(async () => { await post("/me/password", { current: f.get("a"), new: f.get("b") }); drawer(null); toast("Password changed. Now type the new one in your phone's Wi-Fi settings."); }); };
   return <><DrawerHead><h2>Change Wi-Fi password</h2></DrawerHead><form onSubmit={go}>{err._ && <div className="er2" role="alert">{err._}</div>}
-    <Field label="Current password" err={err.current}><input className="in" name="a" type="password" autoComplete="current-password" required /></Field><Field label="New password, 8 characters or more" err={err.new}><input className="in" name="b" type="password" autoComplete="new-password" minLength={8} required /></Field>
+    <PasswordField label="Current password" err={err.current} name="a" autoComplete="current-password" required /><PasswordField label="New password, 8 characters or more" err={err.new} name="b" autoComplete="new-password" minLength={8} required />
     <p className="s">Your phone disconnects until you type the new password in its Wi-Fi settings.</p><div className="ft"><button className="btn p" disabled={busy}>Change password</button><button type="button" className="btn" onClick={() => drawer(null)}>Cancel</button></div></form></>;
 }
 

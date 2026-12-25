@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { get, post, setSignedOut, type Me } from "./api";
 import { Devices, Users, UserForm } from "./pages/Users";
 import { Gate } from "./pages/Gate";
@@ -7,7 +7,7 @@ import { Mine } from "./pages/Mine";
 import { Sites } from "./pages/Sites";
 import { Alerts, Audit, Reports, StaffPage, System } from "./pages/System";
 import { VoucherForm, Vouchers } from "./pages/Vouchers";
-import { Icon, Load, Provider, useData, useShell } from "./ui";
+import { Icon, Load, Provider, useData, useShell, when } from "./ui";
 
 export const Logo = () => (
   <div className="logo"><svg viewBox="0 0 34 34" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" aria-hidden="true">
@@ -30,10 +30,31 @@ const useHash = () => {
   return h.split("/")[0];
 };
 
+interface Alert { id: number; at: string; severity: string; message: string; read: boolean }
+
+/** The bell in the header: a count, the newest alerts, and a short message when a new one comes in. */
+function Bell({ q }: { q: ReturnType<typeof useData<{ unread: number; items: Alert[] }>> }) {
+  const { can, refresh, toast } = useShell(), box = useRef<HTMLDivElement>(null), newest = useRef<number | null>(null);
+  const items = q.data?.items ?? [], n = q.data?.unread ?? 0;
+  useEffect(() => {
+    if (!q.data) return;
+    const top = items[0]?.id ?? 0;
+    if (newest.current !== null && top > newest.current) toast(`New alert: ${items[0].message}`);
+    newest.current = top;
+  }, [q.data]);
+  const read = () => void post("/alerts/read").then(refresh, (e) => toast(e.message));
+  return <><button className="bell" popoverTarget="bell" title="Alerts" aria-label={n ? `Alerts, ${n} new` : "Alerts, none new"}><Icon n="alerts" />{n > 0 && <b>{n > 99 ? "99+" : n}</b>}</button>
+    <div id="bell" popover="auto" ref={box} role="dialog" aria-label="Alerts">
+      <div className="hd" style={{ alignItems: "center", margin: 0 }}><h2>Alerts</h2>{n > 0 && can("alerts.edit") && <button className="btn" onClick={read}>Mark all as read</button>}</div>
+      {items.slice(0, 5).map((a) => <div className={a.read ? "li" : "li new"} key={a.id}><div><span>{a.message}</span><small>{when(a.at)}</small></div></div>)}
+      {!items.length && <p className="s" style={{ margin: "12px 0" }}>No alerts yet.</p>}
+      <a className="btn" href="#alerts" onClick={() => box.current?.hidePopover()}>See all alerts</a></div></>;
+}
+
 function Panel({ me, signOut }: { me: Me; signOut: () => void }) {
   const { can, drawer, version } = useShell();
   const hash = useHash(), list = PAGES.filter((p) => can(p[2])), page = list.find((p) => p[0] === hash) ?? list[0];
-  const alerts = useData<{ unread: number }>("/alerts", 30_000), live = useData<{ items: unknown[] }>("/sessions", 30_000);
+  const alerts = useData<{ unread: number; items: Alert[] }>("/alerts", 30_000), live = useData<{ items: unknown[] }>("/sessions", 30_000);
   useEffect(() => { document.title = page[1] + " - Wi-Fi Manager"; drawer(null); }, [page[0]]);
   useEffect(() => { if (version) { void alerts.reload(); void live.reload(); } }, [version]);
   useEffect(() => {  // the pages refresh themselves, so the server alone cannot tell that nobody is there
@@ -53,6 +74,7 @@ function Panel({ me, signOut }: { me: Me; signOut: () => void }) {
         <div className="side">Signed in as<br /><b style={{ color: "#fff" }}>{me.name}</b>, {ROLE[me.role]}<br /><button onClick={signOut}>Sign out</button></div>
       </aside>
       <div><header><h1>{page[1]}</h1>
+        {can("alerts.view") && <Bell q={alerts} />}
         {page[0] === "vouchers" ? can("vouchers.edit") && <button className="btn p" onClick={() => drawer(<VoucherForm />)}><Icon n="plus" />New voucher</button>
           : ["overview", "users", "devices"].includes(page[0]) && can("users.edit") && <button className="btn p" onClick={() => drawer(<UserForm />)}><Icon n="plus" />Add user</button>}
         <button className="btn out" onClick={signOut}>Sign out</button></header>

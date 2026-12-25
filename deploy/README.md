@@ -141,7 +141,9 @@ names, time and data are recorded.
 
 ## Daily work
 
-- **Upgrade:** `git pull`, then the same `install.sh` command again.
+- **Upgrade:** `git pull`, then the same `install.sh` command again. A read-only
+  deploy key (GitHub: repository Settings, Deploy keys) lets the server pull while
+  the repository stays private.
 - **Backups:** made every night, encrypted, and proven by restoring into a test
   database. Copy `/var/lib/wifi-manager/backups` to another machine.
 - **Go back to an earlier backup on this server:**

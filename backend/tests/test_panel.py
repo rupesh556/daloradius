@@ -214,7 +214,7 @@ def test_quota_reset_and_add(admin, make, db):
     assert admin.post(f"{V}/users/{u.id}/quota", json={"action": "reset"}).json()["quota_used"] == 0
 
 
-@pytest.mark.parametrize("name", ["users", "usage", "devices", "logins", "guests", "sites", "audit"])
+@pytest.mark.parametrize("name", ["master", "users", "usage", "devices", "logins", "guests", "sites", "audit"])
 def test_reports(admin, make, db, name):
     u = make("asha.rao")
     u.full_name, u.team = "=HYPERLINK(1)", "लेखा विभाग"
@@ -230,6 +230,30 @@ def test_reports(admin, make, db, name):
             assert len(r.text.splitlines()) >= 2 and "\n=HYPER" not in r.text
         if fmt == "xlsx":
             assert load_workbook(io.BytesIO(r.content)).active["A1"].value
+
+
+def test_master_report(admin, make, db):
+    u = make("asha.rao")
+    make("no.use", MAC2)
+    db.add_all([LoginEvent(username="asha.rao", user_id=u.id, ok=True), LoginEvent(username="asha.rao", user_id=u.id, ok=False),
+                UsageDaily(user_id=u.id, mac=MAC1, day=local_day(), up_bytes=1_000_000, down_bytes=2_000_000),
+                UsageDaily(user_id=u.id, mac=MAC1, day=local_day() - timedelta(days=30), up_bytes=0, down_bytes=9_000_000),
+                SiteUsage(user_id=u.id, day=local_day(), site="youtube.com", bytes=9, active_minutes=7),
+                SiteUsage(user_id=u.id, day=local_day(), site="example.com", bytes=9, active_minutes=2)])
+    db.commit()
+    get = lambda c, fmt: c.get(f"{V}/reports/master", params={"fmt": fmt})
+    wb = load_workbook(io.BytesIO(get(admin, "xlsx").content))
+    assert wb.sheetnames == ["Summary", "Users and status", "Data by user", "Data by device", "Login history",
+                             "Guest vouchers", "Apps and sites by user", "Admin activity"]
+    head, one, two = list(wb["Summary"].values)
+    row = dict(zip(head, one))
+    assert (row["Total MB"], row["Logins"], row["Refused"], row["Most used site"]) == (3, 1, 1, "YouTube (7 min)")
+    assert dict(zip(head, two))["Total MB"] == 0 and len(get(admin, "csv").text.splitlines()) == 3
+    assert "Wifi@1234" not in str([list(w.values) for w in wb])
+    look = sign_in(db, "readonly")
+    if (r := get(look, "xlsx")).status_code == 200:  # a role without the audit log does not get it here either
+        assert ("Admin activity" in load_workbook(io.BytesIO(r.content)).sheetnames) == \
+            (look.get(f"{V}/audit").status_code == 200)
 
 
 def test_audit_log_cannot_be_changed(db, admin):

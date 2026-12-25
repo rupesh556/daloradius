@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { post, type Me } from "../api";
-import { Field, useSave } from "../ui";
+import { Field, useSave, PasswordField } from "../ui";
 import { Logo } from "../App";
 
 const Frame = ({ children }: { children: ReactNode }) => (
@@ -20,7 +20,7 @@ function SignIn({ done }: { done: () => void }) {
       <p className="s" style={{ marginBottom: 24, fontSize: 16 }}>{staff ? "For office administrators and operators." : "Use the same username and password as your phone's Wi-Fi."}</p>
       {err._ && <div className="er2" role="alert">{err._}</div>}
       <Field label="Username"><input className="in" name="u" autoComplete="username" autoCapitalize="none" autoFocus required /></Field>
-      <Field label="Password"><input className="in" name="p" type="password" autoComplete="current-password" required /></Field>
+      <PasswordField label="Password" name="p" autoComplete="current-password" required />
       <div className="ft"><button className="btn p" disabled={busy}>Sign in</button><button type="button" className="btn" onClick={() => setStaff(!staff)}>{staff ? "I am a Wi-Fi user" : "Administrator sign-in"}</button></div></form>
   );
 }
@@ -50,8 +50,8 @@ function OwnPassword({ done, signOut }: { done: () => void; signOut: () => void 
     <form onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); void save(async () => { await post("/auth/password", { current: f.get("a"), new: f.get("b") }); done(); }); }}>
       <h1>Choose your own password</h1><p style={{ margin: "10px 0 18px" }}>The one you were given works only once. Use 12 characters or more.</p>
       {err._ && <div className="er2" role="alert">{err._}</div>}
-      <Field label="Password you were given" err={err.current}><input className="in" name="a" type="password" autoComplete="current-password" required /></Field>
-      <Field label="New password" err={err.new}><input className="in" name="b" type="password" autoComplete="new-password" minLength={12} required /></Field>
+      <PasswordField label="Password you were given" err={err.current} name="a" autoComplete="current-password" required />
+      <PasswordField label="New password" err={err.new} name="b" autoComplete="new-password" minLength={12} required />
       <div className="ft"><button className="btn p" disabled={busy}>Save password</button><button type="button" className="btn" onClick={signOut}>Cancel</button></div></form>
   );
 }

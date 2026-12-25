@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, useId, type ComponentProps } from "react";
 import { ApiError, get, type Errors } from "./api";
 
 const ICONS: Record<string, string> = {
@@ -79,6 +79,16 @@ export const Switch = ({ on, label, onChange, disabled }: { on: boolean; label: 
 
 export function Field({ label, err, hint, children }: { label: string; err?: string; hint?: string; children: ReactNode }) {
   return <label>{label}{children}{err ? <span className="er" role="alert">{err}</span> : hint ? <span className="er w">{hint}</span> : null}</label>;
+}
+
+/** A password box with an eye button. `open` lets a form show the password itself, for example a new one. */
+export function PasswordField({ label, err, open, ...p }: { label: string; err?: string; open?: number } & ComponentProps<"input">) {
+  const id = useId(), [show, set] = useState(false), t = (show ? "Hide" : "Show") + " password";
+  useEffect(() => { if (open) set(true); }, [open]);
+  return <div className="pwf"><label htmlFor={id}>{label}</label>
+    <div><input className="in" id={id} type={show ? "text" : "password"} autoCapitalize="none" autoCorrect="off" spellCheck={false} {...p} />
+      <button type="button" className="ey" title={t} aria-label={t} aria-pressed={show} onClick={() => set(!show)}><Icon n={show ? "eye" : "eyex"} /></button></div>
+    {err && <span className="er" role="alert">{err}</span>}</div>;
 }
 
 // ---- Loading data ----

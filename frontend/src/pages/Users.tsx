@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { del, download, post, put, type Device, type Plan, type SiteReport, type User, type UserDetail } from "../api";
-import { Bars, DrawerHead, Field, Load, Secret, SiteName, Table, Tag, Who, day, mins, PERIOD, size, useData, useLate, useSave, useShell, when } from "../ui";
+import { Bars, DrawerHead, Field, Load, Secret, SiteName, Table, Tag, Who, day, mins, PERIOD, size, useData, useLate, useSave, useShell, when, PasswordField } from "../ui";
 
 const SIZE = 50;
 
@@ -124,10 +124,18 @@ export function Details({ id }: { id: number }) {
   </>}</Load>;
 }
 
+/** Easy to read out and type on a phone: small letters and numbers, without look-alikes such as l and 1. */
+function newPassword(): string {
+  const set = "abcdefghjkmnpqrstuvwxyz23456789", c = [...crypto.getRandomValues(new Uint32Array(12))].map((n) => set[n % set.length]).join("");
+  return `${c.slice(0, 4)}-${c.slice(4, 8)}-${c.slice(8)}`;
+}
+
 export function UserForm({ u }: { u?: UserDetail }) {
   const { drawer, refresh, toast } = useShell(), { err, busy, save, clear } = useSave();
   const plans = useData<Plan[]>("/plans"), opt = useData<{ teams: string[]; departments: string[] }>("/users/options");
-  const [mac, setMac] = useState(""), [show, setShow] = useState(false);
+  const [mac, setMac] = useState(""), [made, setMade] = useState(0), pw = useRef<HTMLInputElement>(null);
+  const generate = () => { pw.current!.value = newPassword(); setMade(made + 1); clear("password"); };
+  const copy = () => { const v = pw.current!.value; if (!v) return toast("There is no password to copy yet"); navigator.clipboard.writeText(v).then(() => toast("Password copied"), () => { pw.current!.select(); toast("Press Ctrl and C to copy"); }); };
   const unl = plans.data?.find((p) => !p.down_kbps && !p.up_kbps)?.id;
   const go = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -146,8 +154,9 @@ export function UserForm({ u }: { u?: UserDetail }) {
     <form onSubmit={go} noValidate onChange={(e) => clear((e.target as unknown as HTMLInputElement).name)}>{err._ && <div className="er2" role="alert">{err._}</div>}
       <Field label="Full name" err={err.full_name}><input className="in" name="full_name" defaultValue={u?.full_name} maxLength={120} /></Field>
       <Field label="Wi-Fi username" err={err.username}><input className="in" name="username" autoCapitalize="none" autoComplete="off" defaultValue={u?.username} maxLength={32} /></Field>
-      <Field label={u ? "New Wi-Fi password (leave empty to keep the current one)" : "Wi-Fi password"} err={err.password}><input className="in" name="password" type={show ? "text" : "password"} autoComplete="new-password" maxLength={64} /></Field>
-      <label style={{ display: "flex", gap: 10, alignItems: "center", fontWeight: 500, marginTop: -6, minHeight: 32 }}><input type="checkbox" checked={show} onChange={() => setShow(!show)} style={{ width: 18, height: 18 }} />Show password while typing</label>
+      <PasswordField label={u ? "New Wi-Fi password (leave empty to keep the current one)" : "Wi-Fi password"} err={err.password} ref={pw} name="password" open={made} autoComplete="new-password" maxLength={64} />
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center", margin: "-4px 0 15px" }}>
+        <button type="button" className="btn" onClick={generate}>Generate password</button><button type="button" className="btn" onClick={copy}>Copy</button></div>
       <div className="two"><Field label="Team" err={err.team}><input className="in" name="team" list="lt" defaultValue={u?.team} /></Field><Field label="Department" err={err.department}><input className="in" name="department" list="ld" defaultValue={u?.department} /></Field></div>
       <datalist id="lt">{opt.data?.teams.map((t) => <option key={t} value={t} />)}</datalist><datalist id="ld">{opt.data?.departments.map((t) => <option key={t} value={t} />)}</datalist>
       <Field label="Description (optional)" err={err.description}><textarea className="in" name="description" rows={3} maxLength={300} defaultValue={u?.description} /></Field>
