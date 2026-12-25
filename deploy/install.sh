@@ -19,6 +19,17 @@ pk=(python3-venv openssl rsync)
 [[ $role == gateway ]] && pk+=(conntrack nftables)
 apt-get update -q; apt-get install -y -q "${pk[@]}"
 
+# apt does not put back FreeRADIUS files that were deleted by hand, for example by an earlier attempt.
+r=/etc/freeradius/3.0
+if [[ $role != gateway ]] && ! [[ -e $r/radiusd.conf && -d $r/certs && -d $r/mods-enabled && -d $r/sites-enabled ]]; then
+	echo "FreeRADIUS files are missing, so it is installed afresh"
+	if [[ -d /etc/freeradius ]]; then
+		old=/etc/freeradius.old-$(date +%Y%m%d-%H%M%S); mv /etc/freeradius "$old"; echo "What was left is kept in $old"
+	fi
+	apt-get purge -y -q freeradius freeradius-config freeradius-common freeradius-rest freeradius-utils
+	apt-get install -y -q freeradius freeradius-rest freeradius-utils
+fi
+
 id wifi-manager &>/dev/null || useradd --system --home /var/lib/wifi-manager --shell /usr/sbin/nologin wifi-manager
 install -d -m 755 "$app"; install -d -m 750 -g wifi-manager "$etc"
 rsync -a --delete --chown=root:root --chmod=a+rX,go-w --exclude .git --exclude node_modules --exclude /venv --exclude .env "$src/" "$app/"
@@ -57,7 +68,6 @@ if [[ $role == main ]]; then
 	units+=(wifi-panel wifi-worker)
 fi
 if [[ $role != gateway ]]; then
-	r=/etc/freeradius/3.0
 	"$app/radius/make-certs.sh" "$r/certs" "$name"
 	"$app/radius/install-config.sh" "$r"
 	chown -R freerad:freerad "$r"
