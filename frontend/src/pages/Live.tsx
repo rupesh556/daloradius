@@ -21,7 +21,7 @@ function Plot({ pts }: { pts: Point[] }) {
   return <div className="plot" ref={box} onPointerMove={move} onPointerLeave={() => setI(null)}>{w > 0 && <><svg role="img" aria-label={`People online today, now ${pts[last].online}`}>
     {[1, 2, 3].map((k) => <g key={k}><path d={`M0 ${y(top * k / 4)}H${w}`} stroke="#ffffff22" /><text x={w - 8} y={y(top * k / 4) - 5} textAnchor="end" fill="#cdd3f7" fontSize="13">{top * k / 4}</text></g>)}
     <path d={`M${line}L${x(pts[last])} ${h}L0 ${h}Z`} fill="#4c63ea" /><path d={`M${line}`} fill="none" stroke="#fff" strokeWidth="2.5" strokeLinejoin="round" />
-    {last > 1 && Array.from({ length: n }, (_, k) => pts[Math.round(((k + .5) / n) * last)]).map((p) => <text key={p.at} x={x(p)} y={h - 11} textAnchor="middle" fill="#fff" fontSize="13">{clock(p.at)}</text>)}
+    {last > 1 && Array.from({ length: n }, (_, k) => (k + .5) / n).map((f) => <text key={f} x={f * (w - 34)} y={h - 11} textAnchor="middle" fill="#fff" fontSize="13">{clock(new Date(t0 + f * (t1 - t0)).toISOString())}</text>)}
     {i !== null && <path d={`M${x(c)} ${y(c.online)}V${h}`} stroke="#fff" />}<circle r="6" fill="#fff" stroke="#17237a" strokeWidth="3" cx={x(c)} cy={y(c.online)} /></svg>
     {i !== null && <div className="tip" style={{ display: "block", left: Math.max(76, Math.min(w - 76, x(c))), top: y(c.online) }}>{c.online} online, {clock(c.at)}</div>}</>}</div>;
 }

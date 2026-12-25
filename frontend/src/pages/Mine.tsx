@@ -19,7 +19,7 @@ function Password() {
 
 export function Mine({ signOut }: { signOut: () => void }) {
   const d = useData<Home>("/me", 60_000), { drawer } = useShell();
-  return <><div style={{ background: "var(--deep)", color: "#fff" }}><div style={{ maxWidth: 900, margin: "auto", padding: "18px 20px 0", display: "flex", justifyContent: "space-between", alignItems: "start" }}><Logo /><button className="btn" onClick={signOut}>Sign out</button></div>
+  return <><div style={{ background: "var(--deep)", color: "#fff" }}><div style={{ maxWidth: 900, margin: "auto", padding: "18px 20px 0", display: "flex", justifyContent: "space-between", alignItems: "start" }}><Logo /><button className="btn" style={{ background: "transparent", color: "#fff", borderColor: "#ffffff80" }} onClick={signOut}>Sign out</button></div>
     {d.data && <div style={{ maxWidth: 900, margin: "auto", padding: "10px 20px 34px" }}><h1>{d.data.full_name}</h1><div className="fig" style={{ padding: "22px 0 0" }}><div><b>{size(d.data.history.at(-1)!.down + d.data.history.at(-1)!.up)}</b><span>Used today</span></div><div><b>{size(d.data.history.reduce((a, h) => a + h.down + h.up, 0))}</b><span>Used in 30 days</span></div><div><b>{d.data.plan}</b><span>Speed plan</span></div></div></div>}</div>
     <main style={{ maxWidth: 900, margin: "auto", padding: "28px 20px 56px" }}><Load q={d}>{(x) => <><Tag s={x.status} />
       {x.quota && <div className="row" style={{ marginTop: 14 }}><b>Data limit</b><span>{size(x.quota.used)} of {size(x.quota.limit)} {PERIOD[x.quota.period]}</span><Meter part={x.quota.used / x.quota.limit} /></div>}
