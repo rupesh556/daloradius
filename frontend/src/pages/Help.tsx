@@ -13,7 +13,7 @@ export function Help() {
     const list = x.notes.filter((n) => words.every((w) => `${n.title} ${n.body}`.toLowerCase().includes(w)));
     return <><div className="cd" style={{ marginBottom: 26 }}><div className="c"><h3>Wi-Fi certificate</h3><p className="s" style={{ margin: "4px 0 16px" }}>For phones that ask for a CA certificate. It holds no password, so it is safe to send.</p><WifiCert className="btn" /></div>
         <div className="c"><h3>Phone settings</h3><dl style={{ margin: "8px 0 0" }}><dt>EAP method</dt><dd>PEAP</dd><dt>Phase 2</dt><dd>MSCHAPV2</dd><dt>Domain</dt><dd>{x.wifi_name || "Not set"}</dd><dt>MAC type</dt><dd>Device MAC</dd></dl></div></div>
-      <div className="bar"><Search v={q} set={setQ} label="Search a problem, such as certificate or password" /></div>
+      <div className="bar"><Search v={q} set={setQ} label="Search a problem, such as not able to connect" /></div>
       {list.map((n) => <details className="note" key={n.id}><summary>{n.title}</summary><div className="tx">{n.body}</div>
         <div className="ft" style={{ alignItems: "center", margin: "14px 0 0" }}>{can("help.edit") && <><button className="btn" onClick={() => drawer(<NoteForm n={n} />)}>Edit</button>
           <button className="btn d" onClick={() => ask({ title: "Remove this note?", text: n.title, button: "Remove", run: async () => { await del(`/help/${n.id}`); refresh(); toast("Note removed"); } })}>Remove</button></>}
