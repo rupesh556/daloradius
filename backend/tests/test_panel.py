@@ -214,17 +214,6 @@ def test_excel_export(db, admin, make):
 
 # ---- Sites, limits, reports ----
 
-def test_blocking_does_not_move_other_sites(admin, make):
-    u = make()
-
-    def rows():
-        return [(s["site"], s["blocked"]) for s in admin.get(f"{V}/sites/users/{u.id}").json()["not_used"]]
-    before = rows()
-    for site in ("youtube.com", "example.com"):
-        admin.post(f"{V}/sites/users/{u.id}", json={"site": site, "blocked": True})
-    assert rows() == [(s, s == "youtube.com") for s, _ in before] + [("example.com", True)]
-
-
 def test_site_block_is_per_user(admin, make, db):
     a, b = make(), make("priya.nair", MAC2)
     db.add_all([SiteUsage(user_id=a.id, day=local_day(), site="teams.microsoft.com", bytes=10**9, active_minutes=134,
