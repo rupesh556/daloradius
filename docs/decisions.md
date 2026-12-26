@@ -73,27 +73,12 @@ choice, 2026-12-25).
 - Speed: this software sends an Aruba role name. Aruba applies the speed.
 - Data limits depend on Aruba's usage reports, so a user can go a little over.
 - Disconnect counts as done only when Aruba confirms it.
-- Site control uses a Linux gateway, since AppRF data has no proven way here.
-
-## Built and tested
-
-The owner asked on 2026-12-25 for all phases to be built without separate
-approvals. "Tested" means on a development machine, not on the office network.
-
-| Phase | Work | Tested with |
-|---|---|---|
-| 0 | Lab test on Aruba | **Not done. Needs the real access point** |
-| 1 | Admin login with 2FA, roles, audit log | Automatic tests and a real browser |
-| 2 | Users, MAC addresses, Excel import | Automatic tests; adding users in a browser |
-| 3 | Wi-Fi login, two RADIUS servers, live sessions | Our own RADIUS server with a separate phone login program (eapol_test), and forged packets; main database stopped |
-| 4 | Expiry, data and speed limits | Automatic tests with a simulated access point. **Actual speed not tested** |
-| 5 | Guest vouchers and the user's own page | Simulated phone, real browser |
-| 6 | Reports and alerts | Automatic tests. Alert email not tested with a real mail server |
-| 7 | Site control | Real Linux network traffic between virtual machines, not real apps or phones |
-| 8 | Backup, security and load | Backup restored and checked; server rebuilt from a recovery file; 300 logins, 25 at once, in about 6 seconds |
-
-## Still open
-
+- No Wi-Fi traffic may pass through a machine of ours. Apps such as WhatsApp,
+  Instagram, Facebook and YouTube are to be blocked per user on Aruba itself: a
+  role there denies the app, and our RADIUS server puts the user in that role.
+  Aruba's Instant 6.4 guide describes these rules, leaves only IAP-104/105, 134/135,
+  175 and RAP-3WN out, and allows 32 roles. Not yet tried on our access points.
+  The Linux gateway code stays unused until that test.
 - Number of access points.
 - Security type and RADIUS settings of the current office network.
 - Every item in the lab checklist in `deploy/README.md`.
