@@ -1,6 +1,8 @@
 import io
+import subprocess
 import time
 from datetime import timedelta
+from pathlib import Path
 
 import pyotp
 import pytest
@@ -10,8 +12,10 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 
 from app import backup, deps
+from app.config import settings
 from app.main import app
 from app.models import AuditLog, LoginEvent, SiteUsage, UsageDaily, User
+from app.security import encrypt
 from app.util import local_day, utcnow
 from tests.conftest import HDR, MAC1, MAC2, MAC3, PW, sign_in, user_json
 
@@ -66,7 +70,7 @@ def _routes():
                 yield method, V + r.path
 
 
-PUBLIC = {("POST", f"{V}/auth/login"), ("POST", f"{V}/me/login")}
+PUBLIC = {("GET", f"{V}/wifi-ca.crt"), ("POST", f"{V}/auth/login"), ("POST", f"{V}/me/login")}
 
 
 def test_every_route_needs_sign_in(db):
@@ -188,6 +192,26 @@ def test_excel_import(db, admin, make):
     assert admin.post(f"{V}/users-import", files={"file": ("a.xlsx", b"junk")}).status_code == 422
 
 
+def test_excel_export(db, admin, make):
+    u = make()
+    u.password_enc = encrypt("=1+1abcd", "wifi")
+    db.commit()
+
+    def sheet(c, **q):
+        r = c.get(f"{V}/users-export", params=q)
+        assert r.status_code == 200
+        return load_workbook(io.BytesIO(r.content)).active
+    ws = sheet(admin, passwords=True)
+    cell = ws.cell(2, 3)
+    assert ws.cell(1, 3).value == "Password" and cell.value == "=1+1abcd" and cell.data_type == "s"
+    for role in ("admin", "operator", "readonly"):
+        c = admin if role == "admin" else sign_in(db, role)
+        ws = sheet(c)
+        assert "Password" not in [x.value for x in ws[1]] and "=1+1abcd" not in [x.value for x in ws[2]]
+        assert role == "admin" or c.get(f"{V}/users-export", params={"passwords": True}).status_code == 403
+    assert admin.get(f"{V}/audit", params={"q": "with Wi-Fi passwords"}).text.count("Exported users with") == 1
+
+
 # ---- Sites, limits, reports ----
 
 def test_site_block_is_per_user(admin, make, db):
@@ -254,6 +278,27 @@ def test_master_report(admin, make, db):
     if (r := get(look, "xlsx")).status_code == 200:  # a role without the audit log does not get it here either
         assert ("Admin activity" in load_workbook(io.BytesIO(r.content)).sheetnames) == \
             (look.get(f"{V}/audit").status_code == 200)
+
+
+def test_phone_certificate_without_sign_in(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings(), "radius_cert", str(tmp_path / "wifi-server.pem"))
+    c = TestClient(app)
+    assert c.get(f"{V}/wifi-ca.crt").status_code == 404
+    subprocess.run([Path(__file__).parents[2] / "deploy/make-certs.sh", tmp_path, "wifi.office.local"], check=True)
+    r = c.get(f"{V}/wifi-ca.crt")
+    assert r.text == (tmp_path / "wifi-ca.pem").read_text() and "wifi-ca.crt" in r.headers["content-disposition"]
+    (tmp_path / "wifi-ca.pem").write_bytes((tmp_path / "wifi-ca.key").read_bytes())  # a mix-up must not leak the key
+    assert "PRIVATE" not in c.get(f"{V}/wifi-ca.crt").text
+
+
+def test_help_notes(admin, db):
+    n = admin.post(f"{V}/help", json={"title": " Printer ", "body": "<b>1.</b> इसे बंद करें"}).json()["id"]
+    assert admin.post(f"{V}/help", json={"title": " ", "body": "x"}).status_code == 422
+    assert admin.put(f"{V}/help/{n}", json={"title": "Printer 2", "body": "b"}).status_code == 200
+    look = sign_in(db, "readonly")
+    assert [x["title"] for x in look.get(f"{V}/help").json()["notes"]] == ["Printer 2"]
+    for c, code in ((look, 403), (admin, 200), (admin, 404)):
+        assert c.delete(f"{V}/help/{n}").status_code == code
 
 
 def test_audit_log_cannot_be_changed(db, admin):

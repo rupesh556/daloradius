@@ -62,6 +62,8 @@ Take a config backup first and work after office hours.
 
 ### Phone settings
 
+The certificate can be downloaded from the sign-in page or Help desk.
+
 EAP method PEAP, phase 2 MSCHAPV2, CA certificate `wifi-ca.pem`, domain the name
 given at install, and the user's username and password. The phone must use its
 device MAC, not a random one, for this network. Installing the CA certificate is

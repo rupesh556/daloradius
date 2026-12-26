@@ -22,6 +22,8 @@ permissions.
 - Each user has a team, department and description.
 - Admin and Operator can view a user's current Wi-Fi password. It is hidden
   until the eye button is pressed, and each view is written to the audit log.
+- Users can be exported to Excel. Only Admin can include the Wi-Fi passwords, and
+  that download is written to the audit log.
 - So Wi-Fi passwords must be stored encrypted but recoverable. Admin panel
   passwords are separate, hashed with Argon2id, and never shown.
 

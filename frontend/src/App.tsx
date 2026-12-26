@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { get, post, setSignedOut, type Me } from "./api";
 import { Users, UserForm } from "./pages/Users";
 import { Gate } from "./pages/Gate";
+import { Help, NoteForm } from "./pages/Help";
 import { Limits, Overview, Sessions } from "./pages/Live";
 import { Mine } from "./pages/Mine";
 import { Sites } from "./pages/Sites";
@@ -20,7 +21,7 @@ const PAGES: [string, string, string, () => React.ReactNode][] = [
   ["limits", "Data and speed", "usage.view", () => <Limits />], ["sites", "Site control", "sites.view", () => <Sites />],
   ["vouchers", "Guest vouchers", "vouchers.view", () => <Vouchers />], ["reports", "Reports", "reports.export", () => <Reports />],
   ["alerts", "Alerts", "alerts.view", () => <Alerts />], ["audit", "Audit log", "audit.view", () => <Audit />],
-  ["system", "System health", "system.view", () => <System />], ["staff", "Panel accounts", "staff.manage", () => <StaffPage />],
+  ["help", "Help desk", "help.view", () => <Help />], ["system", "System health", "system.view", () => <System />], ["staff", "Panel accounts", "staff.manage", () => <StaffPage />],
 ];
 const ROLE: Record<string, string> = { admin: "Admin", operator: "Operator", readonly: "Read-only" };
 
@@ -76,6 +77,7 @@ function Panel({ me, signOut }: { me: Me; signOut: () => void }) {
       <div><header><h1>{page[1]}</h1>
         {can("alerts.view") && <Bell q={alerts} />}
         {page[0] === "vouchers" ? can("vouchers.edit") && <button className="btn p" onClick={() => drawer(<VoucherForm />)}><Icon n="plus" />New voucher</button>
+          : page[0] === "help" ? can("help.edit") && <button className="btn p" onClick={() => drawer(<NoteForm />)}><Icon n="plus" />Add note</button>
           : page[0] === "users" && can("users.edit") && <button className="btn p" onClick={() => drawer(<UserForm />)}><Icon n="plus" />Add user</button>}
         <button className="btn out" onClick={signOut}>Sign out</button></header>
         <main key={page[0]}>{page[3]()}</main></div>

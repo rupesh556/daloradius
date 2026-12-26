@@ -49,7 +49,7 @@ export function Users() {
   const pass = can("users.password");
   return <div className="w"><div className="bar"><Search v={q} set={(s) => { setQ(s); setPage(1); }} label="Search name, MAC, department or team" />
     <select className="in" aria-label="Status" value={st} onChange={(e) => { setSt(e.target.value); setPage(1); }}><option value="">All statuses</option><option value="active">Active</option><option value="blocked">Blocked</option><option value="expired">Expired</option></select>
-    {can("users.import") && <button className="btn" onClick={() => drawer(<Import />)}>Import from Excel</button>}</div>
+    {can("reports.export") && <button className="btn" onClick={() => drawer(<Excel />)}>{can("users.import") ? "Import / Export Excel" : "Export to Excel"}</button>}</div>
     <Load q={d}>{(x) => <><Table head={["Full name", "Team", "Department", "MAC address", "Used today", "Status", ...(pass ? ["Password"] : []), ""]}
       empty={late || st ? "Nothing matches. Clear the search or change the filter." : "No users yet. Add the first one, or import a list from Excel."}
       rows={x.items.map((u) => ({ key: u.id, cells: [<Who name={u.full_name} sub={u.username} onClick={() => drawer(<Details id={u.id} />)} />, u.team || "Not set", u.department,
@@ -159,6 +159,17 @@ export function UserForm({ u }: { u?: UserDetail }) {
 }
 
 interface Result { ready: number; added: number; errors: { row: number; errors: string[] }[]; preview: { full_name: string; username: string; department: string; mac: string }[] }
+function Excel() {
+  const { can, toast } = useShell(), [busy, setBusy] = useState(false), [pw, setPw] = useState(false);
+  const go = async () => { setBusy(true); try { await download(`/users-export?passwords=${pw}`); } catch (e) { toast((e as Error).message); } setBusy(false); };
+  return <><DrawerHead><h2>{can("users.import") ? "Import / Export Excel" : "Export to Excel"}</h2></DrawerHead>
+    <h3>Export</h3><p style={{ margin: "4px 0 12px" }}>All users in one Excel file: name, team, department, status, MAC addresses, speed plan and expiry.</p>
+    {can("users.export_passwords") && <><label style={{ display: "flex", gap: 10, alignItems: "center", minHeight: 44, cursor: "pointer" }}><input type="checkbox" checked={pw} onChange={(e) => setPw(e.target.checked)} />Include Wi-Fi passwords</label>
+      {pw && <p className="s" style={{ margin: "0 0 12px" }}>Anyone who opens this file can read every password. Keep it safe and delete it after use. The download is written to the audit log.</p>}</>}
+    <button className="btn p" disabled={busy} onClick={() => void go()}>Export all users</button>
+    {can("users.import") && <><h3 style={{ marginTop: 30, paddingTop: 24, borderTop: "1px solid var(--ln)" }}>Import</h3><Import /></>}</>;
+}
+
 function Import() {
   const { drawer, refresh, toast } = useShell(), { err, busy, save } = useSave(), [r, setR] = useState<Result | null>(null), file = useRef<File | null>(null);
   const send = (commit: boolean) => save(async () => {
@@ -166,8 +177,8 @@ function Import() {
     const x = await post<Result>(`/users-import?commit=${commit}`, f);
     if (x.added) { refresh(); drawer(null); toast(`${x.added} users added`); } else setR(x);
   });
-  return <><DrawerHead><h2>Import from Excel</h2></DrawerHead>
-    <p>Fill the template, one user on each row, then choose the file here. Nothing is added until you confirm.</p>
+  return <>
+    <p style={{ margin: "4px 0 12px" }}>Fill the template, one user on each row, then choose the file here. Nothing is added until you confirm.</p>
     <div className="ft"><button className="btn" onClick={() => void download("/users-import/template").catch((e) => toast(e.message))}>Download template</button></div>
     <div style={{ height: 22 }} />{err._ && <div className="er2" role="alert">{err._}</div>}
     <Field label="Excel file (.xlsx)"><input className="in" style={{ padding: 9 }} type="file" accept=".xlsx" onChange={(e) => { file.current = e.target.files?.[0] ?? null; setR(null); if (file.current) void send(false); }} /></Field>

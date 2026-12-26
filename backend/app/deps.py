@@ -14,13 +14,13 @@ from .util import utcnow
 COOKIE = "wm_session"
 
 _VIEW = {"users.view", "devices.view", "sessions.view", "usage.view", "sites.view", "vouchers.view",
-         "alerts.view", "system.view", "reports.export"}
+         "alerts.view", "system.view", "reports.export", "help.view"}
 _OPERATE = _VIEW | {"users.edit", "users.password", "users.block", "devices.edit", "sessions.disconnect",
-                    "sites.edit", "vouchers.edit", "alerts.edit"}
+                    "sites.edit", "vouchers.edit", "alerts.edit", "help.edit"}
 ROLES: dict[str, set[str]] = {
     "readonly": _VIEW,
     "operator": _OPERATE,
-    "admin": _OPERATE | {"users.delete", "users.import", "plans.edit", "audit.view", "staff.manage",
+    "admin": _OPERATE | {"users.delete", "users.import", "users.export_passwords", "plans.edit", "audit.view", "staff.manage",
                          "settings.manage", "backup.run"},
 }
 

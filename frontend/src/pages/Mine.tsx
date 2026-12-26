@@ -1,6 +1,6 @@
 import type { FormEvent } from "react";
 import { post } from "../api";
-import { DrawerHead, Load, Meter, PERIOD, Tag, day, size, useData, useSave, useShell, when, PasswordField } from "../ui";
+import { DrawerHead, Load, Meter, PERIOD, Tag, day, size, useData, useSave, useShell, when, PasswordField, WifiCert } from "../ui";
 import { Logo } from "../App";
 
 interface Home {
@@ -24,7 +24,7 @@ export function Mine({ signOut }: { signOut: () => void }) {
     <main style={{ maxWidth: 900, margin: "auto", padding: "28px 20px 56px" }}><Load q={d}>{(x) => <><Tag s={x.status} />
       {x.quota && <div className="row" style={{ marginTop: 14 }}><b>Data limit</b><span>{size(x.quota.used)} of {size(x.quota.limit)} {PERIOD[x.quota.period]}</span><Meter part={x.quota.used / x.quota.limit} /></div>}
       <dl><dt>Username</dt><dd>{x.username}</dd><dt>Expiry</dt><dd>{x.expires_on ? day(x.expires_on) : "None"}</dd><dt>My devices</dt><dd>{x.devices.map((v) => <div className="mac" key={v.mac}>{v.mac} {v.label && `(${v.label})`} {v.blocked && <Tag s="blocked" />}</div>)}{!x.devices.length && "None"}</dd><dt>Blocked sites</dt><dd>{x.blocked_sites.join(", ") || "None"}</dd></dl>
-      <button className="btn" onClick={() => drawer(<Password />)}>Change Wi-Fi password</button>
+      <button className="btn" onClick={() => drawer(<Password />)}>Change Wi-Fi password</button> <WifiCert className="btn" />
       <h2 className="sec">Last 30 days (GB)</h2><Days h={x.history} />
       <h2 className="sec">My connections</h2>{x.sessions.map((s, i) => <div className="li" key={i}><div><b>{when(s.started_at)}</b><small>{s.ended_at ? `Ended ${when(s.ended_at).toLowerCase()}` : "Connected now"}{s.ap && `, ${s.ap}`}</small></div>{size(s.bytes)}</div>)}{!x.sessions.length && <p className="s">None yet.</p>}
       <h2 className="sec">My logins</h2>{x.logins.map((l, i) => <div className="li" key={i}><div>{when(l.at)}</div><Tag s={l.ok ? "accepted" : l.reason} tone={l.ok ? "ok" : "no"} /></div>)}{!x.logins.length && <p className="s">None yet.</p>}

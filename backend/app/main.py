@@ -6,20 +6,21 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import DataError, OperationalError
 
-from .api import auth, me, network, system, users
+from .api import auth, help, me, network, system, users
 from .db import engine
 
 logger = logging.getLogger("api")
 app = FastAPI(title="Wi-Fi Manager", docs_url=None, redoc_url=None, openapi_url=None)
 v1 = APIRouter(prefix="/api/v1")
-for m in (auth, me, network, system, users):
+for m in (auth, help, me, network, system, users):
     v1.include_router(m.router)
 app.include_router(v1)
 
 FRIENDLY = {"username": "Use 3 to 32 letters, numbers, dots or dashes.", "full_name": "Enter the full name.",
             "department": "Enter the department.", "password": "Use at least 8 characters.",
             "new": "The password is too short.", "new_password": "Use at least 12 characters.",
-            "secret": "Use 16 to 64 letters and numbers.", "expires_on": "Enter a date."}
+            "secret": "Use 16 to 64 letters and numbers.", "expires_on": "Enter a date.",
+            "title": "Enter a title, up to 120 characters.", "body": "Write what to do."}
 
 
 @app.middleware("http")

@@ -220,3 +220,13 @@ class Backup(Base):
     ok: Mapped[bool] = mapped_column(Boolean, default=False)
     verified: Mapped[bool] = mapped_column(Boolean, default=False)
     detail: Mapped[str] = mapped_column(String(300), default="")
+
+
+class HelpNote(Base):
+    """A help desk note: a problem and what to do about it."""
+    __tablename__ = "help_notes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(120))
+    body: Mapped[str] = mapped_column(Text)
+    updated_by: Mapped[str] = mapped_column(String(64), default="")
+    updated_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())

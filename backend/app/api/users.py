@@ -3,13 +3,15 @@ from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile
 from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Font
+from openpyxl.utils import get_column_letter
 from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from .. import policy, sessions
-from ..deps import Actor, need
+from ..deps import ROLES, Actor, need
 from ..models import Device, LoginEvent, Plan, UsageDaily, User, WebSession, WifiSession
 from ..security import decrypt, encrypt
 from ..util import day_end, day_start, local_day, norm_mac, private_mac, utcnow
@@ -406,6 +408,43 @@ def template(actor: Actor = Depends(need("users.import"))):
     wb.save(out)
     return Response(out.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": "attachment; filename=wifi-users-template.xlsx"})
+
+
+@router.get("/users-export")
+def export(passwords: bool = False, actor: Actor = Depends(need("reports.export"))):
+    """Every user, in the columns of the import template. Passwords are for Admin only, and always audited."""
+    if passwords and "users.export_passwords" not in ROLES[actor.staff.role]:
+        raise HTTPException(403, "Your role does not allow this")
+    rows = actor.db.scalars(select(User).where(User.kind == "user", User.deleted_at.is_(None))
+                            .order_by(User.full_name).options(selectinload(User.devices))).all()
+    head = [c for c in COLUMNS if passwords or c != "Password"] + ["Status"]
+    wb = Workbook()
+    ws = wb.active
+    ws.title, ws.freeze_panes = "Users", "A2"
+    ws.append(head)
+    for i, c in enumerate(head, 1):
+        ws.cell(1, i).font = Font(bold=True)
+        ws.column_dimensions[get_column_letter(i)].width = 22
+    for n, u in enumerate(rows, 2):
+        line = {"Full name": u.full_name, "Username": u.username, "Team": u.team, "Department": u.department,
+                "Description": u.description, "MAC address": ", ".join(d.mac for d in u.devices),
+                "Speed plan": u.plan.name if u.plan else "",
+                "Daily data GB": u.quota_mb / 1000 if u.quota_mb and u.quota_period == "day" else None,
+                "Expiry date": local_day(u.expires_at).isoformat() if u.expires_at else "",
+                "Status": policy.state(u).title()}
+        if passwords:
+            line["Password"] = decrypt(u.password_enc, "wifi")
+        for i, c in enumerate(head, 1):
+            cell = ws.cell(n, i, line[c])
+            if isinstance(line[c], str):  # plain text, so a value starting with = never runs as a formula
+                cell.data_type, cell.number_format = "s", "@"
+    out = io.BytesIO()
+    wb.save(out)
+    actor.log("Exported users with Wi-Fi passwords" if passwords else "Exported users", rows=len(rows))
+    actor.db.commit()
+    name = "wifi-users-with-passwords" if passwords else "wifi-users"
+    return Response(out.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f"attachment; filename={name}-{local_day()}.xlsx"})
 
 
 def _text(v) -> str:
