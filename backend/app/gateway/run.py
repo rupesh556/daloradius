@@ -1,9 +1,14 @@
-"""Site control service. Runs on the Linux machine that office Wi-Fi traffic passes through.
+"""Site control service, in one of two modes (SITE_MODE).
+
+gateway: on the Linux machine that office Wi-Fi traffic passes through.
+dns: on the main server. Aruba sends it only the name lookups, and all other traffic goes its usual way,
+so data on each site is unknown and time is counted from the minutes with a lookup.
 
 It answers DNS for Wi-Fi clients, refuses sites blocked for that user, and reads the
 kernel's connection counters. It never sees page contents, searches or messages.
 """
 import asyncio
+import ipaddress
 import logging
 import time
 from datetime import datetime, timezone
@@ -13,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from ..catalog import DNS_ONLY, site_of
 from ..config import settings
 from ..db import engine
 from ..models import ServiceStatus, SiteBlock, SiteUsage, WifiSession
@@ -32,7 +38,8 @@ def refresh(state: State) -> None:
         state.load(users, [tuple(r) for r in db.execute(select(SiteBlock.user_id, SiteBlock.site))])
 
 
-def store(rows: list[tuple[int, str, int, bool]], minute: datetime, ok: bool = True) -> None:
+def store(rows: list[tuple[int, str, int, bool]], minute: datetime, ok: bool = True,
+          detail: str = "Site names, time and blocking") -> None:
     day = local_day(minute)
     with Session(engine()) as db:
         for uid, site, n, active in rows:
@@ -44,7 +51,7 @@ def store(rows: list[tuple[int, str, int, bool]], minute: datetime, ok: bool = T
             db.execute(q.on_conflict_do_update(index_elements=["user_id", "day", "site"], set_=up))
         s = db.get(ServiceStatus, "Site control") or ServiceStatus(name="Site control")
         s.status, s.checked_at = "healthy" if ok else "degraded", utcnow()
-        s.detail = "Site names, time and blocking" if ok else "Blocking works, but connection counters cannot be read"
+        s.detail = detail if ok else "Blocking works, but connection counters cannot be read"
         db.add(s)
         db.commit()
 
@@ -52,12 +59,19 @@ def store(rows: list[tuple[int, str, int, bool]], minute: datetime, ok: bool = T
 class Resolver:
     def __init__(self, state: State, names: Names, upstream: str, port: int = 53):
         self.state, self.names, self.up = state, names, (upstream, port)
+        self.asked: set[tuple[int, str]] = set()  # user and site looked up since the last take()
+
+    def take(self) -> list[tuple[int, str, int, bool]]:
+        rows, self.asked = [(u, s, 0, True) for u, s in self.asked], set()
+        return rows
 
     async def answer(self, data: bytes, client: str, tcp: bool = False) -> bytes | None:
         try:
             q = DNSRecord.parse(data)
             host = str(q.q.qname).rstrip(".")
         except Exception:
+            return None
+        if not ipaddress.ip_address(client).is_private:  # never a public DNS server
             return None
         if self.state.refuse(client, host):
             r = q.reply()
@@ -70,6 +84,8 @@ class Resolver:
             r = q.reply()
             r.header.rcode = RCODE.SERVFAIL
             return r.pack()
+        if r.rr and (uid := self.state.users.get(client)) is not None:
+            self.asked.add((uid, site_of(host)))
         for rr in r.rr:
             rr.ttl = min(rr.ttl, MAX_TTL)
             if rr.rtype in (QTYPE.A, QTYPE.AAAA):
@@ -162,24 +178,26 @@ async def main() -> None:
     state, names, status = State(), Names(), {"ok": False}
     meter = Meter(state, names, s.active_minute_bytes)
     await asyncio.to_thread(refresh, state)
-    keep = await Resolver(state, names, s.dns_upstream).serve(s.dns_listen, s.dns_port)
-    jobs = [asyncio.create_task(_poll(meter, status)), asyncio.create_task(_closed(meter))]
+    resolver, dns = Resolver(state, names, s.dns_upstream), s.site_mode == "dns"
+    keep = await resolver.serve(s.dns_listen, s.dns_port)
+    jobs = [] if dns else [asyncio.create_task(_poll(meter, status)), asyncio.create_task(_closed(meter))]
+    take, text = (resolver.take, (True, DNS_ONLY)) if dns else (meter.take, None)
     logger.info("Site control is running")
     waiting: list = []
     next_minute = (int(time.time()) // 60 + 1) * 60
-    while keep and jobs:
+    while keep and (jobs or dns):
         await asyncio.sleep(5)
         try:
             await asyncio.to_thread(refresh, state)
         except Exception as e:
             logger.warning("User list not refreshed: %s", type(e).__name__)  # keep using the last one
         if time.time() >= next_minute:
-            waiting.append((meter.take(), datetime.fromtimestamp(next_minute - 60, timezone.utc)))
+            waiting.append((take(), datetime.fromtimestamp(next_minute - 60, timezone.utc)))
             next_minute = (int(time.time()) // 60 + 1) * 60
             waiting = waiting[-1440:]
             try:
                 while waiting:
-                    await asyncio.to_thread(store, *waiting[0], status["ok"])
+                    await asyncio.to_thread(store, *waiting[0], *(text or (status["ok"],)))
                     waiting.pop(0)
             except Exception as e:
                 logger.warning("Usage not saved yet: %s", type(e).__name__)

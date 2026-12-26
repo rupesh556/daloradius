@@ -21,6 +21,7 @@ APPS: dict[str, tuple[str, list[str]]] = {
                                                 "skype.com", "teams.cloud.microsoft"]),
 }
 OTHER = "other"
+DNS_ONLY = "Site names and blocking. Data on each site is not measured"  # status text when only lookups are seen
 _BY_DOMAIN = {d: key for key, (_, ds) in APPS.items() for d in ds}
 _SECOND = {"co", "com", "net", "org", "gov", "ac", "edu", "nic", "res"}
 

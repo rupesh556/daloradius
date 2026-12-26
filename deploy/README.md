@@ -6,7 +6,8 @@ Ubuntu Server 24.04 on the office's own machines.
 |---|---|---|
 | Main server | `deploy/install.sh main` | Panel, database, worker, RADIUS server 1 |
 | Second server | `deploy/install.sh radius2` | RADIUS server 2 and a live copy of the database |
-| Gateway | `deploy/install.sh gateway` | Site control. Wi-Fi internet traffic must pass through it |
+| Main (optional) | `deploy/install.sh sites` | Site control by name. No Wi-Fi traffic passes through it |
+| Gateway (optional) | `deploy/install.sh gateway` | Site control with data. Wi-Fi internet traffic must pass through it |
 
 Start with the main server and one test access point or SSID. Do not change the
 office's working Wi-Fi until the lab checklist below has passed.
@@ -123,6 +124,33 @@ from the copy and records wait on disk until it is back. The panel does not work
 during that time.
 
 ## 4. Site control
+
+There are two ways. Way A is the one chosen for this office.
+
+### Way A: by name, on the main server
+
+No Wi-Fi traffic passes through the server. Aruba sends it only the question
+"what is the address of this site?" (DNS), and it gives no answer for a site that
+is blocked for that user. It shows which sites were opened and a rough time, but
+not the data used on each site.
+
+1. On the main server run `sudo deploy/install.sh sites`. It finds the DNS server
+   to ask; to choose another, `sudo WM_DNS=ADDRESS deploy/install.sh sites`.
+   Any firewall must allow UDP and TCP 53 from the Wi-Fi network to the server.
+2. Test it before touching Aruba: `nslookup google.com SERVER-ADDRESS`.
+3. On Aruba, in the role of **the test Wi-Fi only**, add at the top: Access control,
+   Network, dns, Destination-NAT, IP `SERVER-ADDRESS`, port `53`, to all
+   destinations. Keep "Allow any" last. Add Deny for custom TCP 853, which is the
+   phone's own private DNS.
+4. The panel must know the phone's address: Live sessions must show it.
+
+If the server stops, this Wi-Fi cannot open sites until the Aruba rule is
+removed. **Always remove the Aruba rule first**, then
+`sudo systemctl disable --now wifi-gateway` to turn it off. A VPN or an app that
+uses its own hidden DNS can get around it.
+After a rebuild on a new server, run `install.sh sites` again.
+
+### Way B: all traffic through a Linux gateway
 
 The gateway needs two network ports: one to the Wi-Fi network, one to the
 internet router. It must see each phone's own IP address, so Aruba must bridge

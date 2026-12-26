@@ -8,7 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session, selectinload
 
 from .. import policy, sessions
-from ..catalog import APPS, OTHER, name_of, site_of
+from ..catalog import APPS, DNS_ONLY, OTHER, name_of, site_of
 from ..deps import ROLES, Actor, need
 from ..models import (Device, LoginEvent, Plan, ServiceStatus, SiteBlock, SiteUsage, UsageDaily, User, Voucher,
                       WifiSession)
@@ -180,7 +180,8 @@ def site_user(uid: int, days: int = Query(1, ge=1, le=90), actor: Actor = Depend
     u = get_user(actor.db, uid)
     st = actor.db.get(ServiceStatus, "Site control")
     live_ = bool(st and st.status == "healthy" and st.checked_at > utcnow() - timedelta(minutes=5))
-    return {"id": u.id, "full_name": u.full_name, "collecting": live_} | site_report(actor.db, uid, days)
+    return {"id": u.id, "full_name": u.full_name, "collecting": live_,
+            "sizes": not (st and st.detail == DNS_ONLY)} | site_report(actor.db, uid, days)
 
 
 class SiteIn(BaseModel):

@@ -2,12 +2,13 @@
 # Ubuntu Server 24.04. Run as root from the project folder.
 #   deploy/install.sh main      database, panel, worker and RADIUS server 1
 #   deploy/install.sh radius2   RADIUS server 2 (copy /etc/wifi-manager/env and the certificates first)
-#   deploy/install.sh gateway   site control (copy /etc/wifi-manager/env first)
+#   deploy/install.sh sites     site control by name on the main server; no Wi-Fi traffic passes through it
+#   deploy/install.sh gateway   site control with data and time (copy /etc/wifi-manager/env first)
 # Safe to run again after "git pull" to upgrade.
 set -euo pipefail
 umask 022
 role=${1:-}; name=${WM_NAME:-wifi.office.local}
-[[ $role =~ ^(main|radius2|gateway)$ ]] || { sed -n '3,6p' "$0"; exit 1; }
+[[ $role =~ ^(main|radius2|sites|gateway)$ ]] || { sed -n '3,7p' "$0"; exit 1; }
 . /etc/os-release; [[ $VERSION_ID == 24.04 ]] || { echo "This needs Ubuntu 24.04, but this is $PRETTY_NAME"; exit 1; }
 [[ $EUID -eq 0 ]] || { echo "Run as root"; exit 1; }
 src=$(cd "$(dirname "$0")/.." && pwd); app=/opt/wifi-manager; etc=/etc/wifi-manager
@@ -59,7 +60,7 @@ if [[ $role == main ]]; then
 	apache2ctl configtest; systemctl enable --now apache2; systemctl reload apache2
 	units+=(wifi-panel wifi-worker)
 fi
-if [[ $role != gateway ]]; then
+if [[ $role == main || $role == radius2 ]]; then
 	c=$etc/radius; install -d -m 750 -g wifi-manager "$c"
 	[[ $role == main || -e $c/wifi-server.key ]] || { echo "Copy the files in $c from the main server first. See deploy/README.md"; exit 1; }
 	"$app/deploy/make-certs.sh" "$c" "$name"
@@ -74,6 +75,18 @@ if [[ $role == gateway ]]; then
 	printf 'net.ipv4.ip_forward=1\nnet.netfilter.nf_conntrack_acct=1\n' > /etc/sysctl.d/60-wifi-manager.conf
 	modprobe nf_conntrack; echo nf_conntrack > /etc/modules-load.d/wifi-manager.conf
 	sysctl -q --system
+	units+=(wifi-gateway)
+fi
+if [[ $role == sites ]]; then
+	# Listen on the office address only: 127.0.0.53 belongs to Ubuntu's own DNS.
+	ip=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+	up=${WM_DNS:-$(sed -n 's/^nameserver \([0-9.]*\)$/\1/p' /run/systemd/resolve/resolv.conf 2>/dev/null | head -1)}
+	[[ -n $ip && -n $up ]] || { echo "Cannot find this server's address or its DNS. Run: sudo WM_DNS=<DNS address> $0 sites"; exit 1; }
+	sed -i '/^\(SITE_MODE\|DNS_LISTEN\|DNS_UPSTREAM\)=/d' "$etc/env"
+	printf 'SITE_MODE=dns\nDNS_LISTEN=%s\nDNS_UPSTREAM=%s\n' "$ip" "$up" >> "$etc/env"
+	units+=(wifi-gateway)
+	echo "Site control answers DNS on $ip and asks $up"
+elif [[ $role == main ]] && systemctl is-enabled -q wifi-gateway 2>/dev/null; then
 	units+=(wifi-gateway)
 fi
 for u in "${units[@]}"; do cp "$app/deploy/systemd/$u.service" /etc/systemd/system/; done

@@ -118,7 +118,7 @@ def _sites(db, a, b):
                       .where(SiteUsage.day.between(a, b)).group_by(User.full_name, User.username, SiteUsage.site)
                       .order_by(User.full_name, func.sum(SiteUsage.active_minutes).desc()).limit(MAX_ROWS))
     return ["Full name", "Username", "App or site", "Active minutes (estimate)", "MB"], [
-        [n, u, name_of(s), int(m), _mb(x)] for n, u, s, m, x in rows]
+        [n, u, name_of(s), int(m), _mb(x) if x else ""] for n, u, s, m, x in rows]  # no size when only lookups are seen
 
 
 def _summary(db, a, b):

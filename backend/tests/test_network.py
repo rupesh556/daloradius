@@ -244,6 +244,9 @@ def test_dns_blocks_one_user_only():
         assert await q("10.0.0.8", "www.instagram.com") == (RCODE.NOERROR, 60)
         assert (await q("10.0.0.8", "mask.icloud.com"))[0] == RCODE.NXDOMAIN
         assert await r.answer(b"junk", "10.0.0.7") is None
+        assert await r.answer(DNSRecord.question("example.com").pack(), "8.8.4.4") is None  # not a public DNS server
     asyncio.run(go())
     srv.stop()
+    assert {x[:2] for x in r.take()} == {(5, "facebook.com"), (5, "notinstagram.com"), (6, "instagram.com")}
+    assert r.take() == []
     assert nm.site("10.0.0.8", "1.2.3.4") == "instagram.com"

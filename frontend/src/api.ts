@@ -60,7 +60,7 @@ export interface Session {
   started_at: string; updated_at: string; stale: boolean; used_today: number; app: { site: string; name: string; minutes: number } | null;
 }
 export interface Site { site: string; name: string; blocked: boolean; bytes: number; minutes: number; last_seen_at: string | null; active_now: boolean }
-export interface SiteReport { id: number; full_name: string; collecting: boolean; total_bytes: number; other_bytes: number; minutes: number; used: Site[]; not_used: Site[] }
+export interface SiteReport { sizes: boolean; id: number; full_name: string; collecting: boolean; total_bytes: number; other_bytes: number; minutes: number; used: Site[]; not_used: Site[] }
 export interface Voucher {
   id: number; username: string; password: string | null; status: string; valid_minutes: number; guest_name: string;
   sponsor: string; expires_at: string | null; macs: string[]; device_limit: number;
