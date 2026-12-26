@@ -8,16 +8,16 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from ..config import settings
-from ..deps import Actor, need
+from ..deps import Actor, need, web_session
 from ..models import HelpNote
 from ..util import utcnow
 
 router = APIRouter(tags=["help"])
 
 
-@router.get("/wifi-ca.crt")
+@router.get("/wifi-ca.crt", dependencies=[Depends(web_session)])
 def wifi_ca():
-    """Open to everyone, like the certificate itself: phones are given it before they can sign in. Holds no key."""
+    """For anyone signed in, staff or Wi-Fi user. Holds no key."""
     try:
         cert = x509.load_pem_x509_certificate(Path(settings().radius_cert).with_name("wifi-ca.pem").read_bytes())
     except (OSError, ValueError):

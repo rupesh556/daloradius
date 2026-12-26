@@ -70,7 +70,7 @@ def _routes():
                 yield method, V + r.path
 
 
-PUBLIC = {("GET", f"{V}/wifi-ca.crt"), ("POST", f"{V}/auth/login"), ("POST", f"{V}/me/login")}
+PUBLIC = {("POST", f"{V}/auth/login"), ("POST", f"{V}/me/login")}
 
 
 def test_every_route_needs_sign_in(db):
@@ -280,9 +280,9 @@ def test_master_report(admin, make, db):
             (look.get(f"{V}/audit").status_code == 200)
 
 
-def test_phone_certificate_without_sign_in(tmp_path, monkeypatch):
+def test_phone_certificate(admin, tmp_path, monkeypatch):
     monkeypatch.setattr(settings(), "radius_cert", str(tmp_path / "wifi-server.pem"))
-    c = TestClient(app)
+    c = admin
     assert c.get(f"{V}/wifi-ca.crt").status_code == 404
     subprocess.run([Path(__file__).parents[2] / "deploy/make-certs.sh", tmp_path, "wifi.office.local"], check=True)
     r = c.get(f"{V}/wifi-ca.crt")

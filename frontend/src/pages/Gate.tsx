@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { post, type Me } from "../api";
-import { Field, useSave, PasswordField, WifiCert } from "../ui";
+import { Field, useSave, PasswordField } from "../ui";
 import { Logo } from "../App";
 
 const Frame = ({ children }: { children: ReactNode }) => (
@@ -21,8 +21,7 @@ function SignIn({ done }: { done: () => void }) {
       {err._ && <div className="er2" role="alert">{err._}</div>}
       <Field label="Username"><input className="in" name="u" autoComplete="username" autoCapitalize="none" autoFocus required /></Field>
       <PasswordField label="Password" name="p" autoComplete="current-password" required />
-      <div className="ft"><button className="btn p" disabled={busy}>Sign in</button><button type="button" className="btn" onClick={() => setStaff(!staff)}>{staff ? "I am a Wi-Fi user" : "Administrator sign-in"}</button></div>
-      <p className="s" style={{ marginTop: 26 }}><WifiCert /><br />For phones that ask for a CA certificate when joining the office Wi-Fi.</p></form>
+      <div className="ft"><button className="btn p" disabled={busy}>Sign in</button><button type="button" className="btn" onClick={() => setStaff(!staff)}>{staff ? "I am a Wi-Fi user" : "Administrator sign-in"}</button></div></form>
   );
 }
 
