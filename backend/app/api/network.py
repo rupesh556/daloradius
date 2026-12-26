@@ -169,8 +169,8 @@ def site_report(db: Session, uid: int, days: int = 1) -> dict:
     used.sort(key=lambda r: (-r["minutes"], -r["bytes"]))
     other = sum(int(b) for s, b, *_ in rows if s == OTHER)
     known = {r["site"] for r in used}
-    rest = [s for s in [*sorted(blocked - known), *APPS] if s not in known]
-    rest = list(dict.fromkeys(rest))
+    # The order must not depend on what is blocked: a row that moves puts another app under the finger.
+    rest = [s for s in [*APPS, *sorted(blocked - set(APPS))] if s not in known]
     return {"total_bytes": total, "other_bytes": other, "minutes": sum(r["minutes"] for r in used), "used": used,
             "not_used": [{"site": s, "name": name_of(s), "blocked": s in blocked} for s in rest]}
 
