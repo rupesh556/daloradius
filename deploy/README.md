@@ -144,6 +144,8 @@ not the data used on each site.
    phone's own private DNS.
 4. The panel must know the phone's address: Live sessions must show it.
 
+If a blocked site still opens, `sudo deploy/check-sites.sh` finds where it goes wrong.
+
 If the server stops, this Wi-Fi cannot open sites until the Aruba rule is
 removed. **Always remove the Aruba rule first**, then
 `sudo systemctl disable --now wifi-gateway` to turn it off. A VPN or an app that
