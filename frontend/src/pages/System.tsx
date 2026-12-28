@@ -5,7 +5,7 @@ import { Search } from "./Users";
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const REPORTS = [["master", "Master report", "Everything in one file: one line for each user, then all the reports below. CSV has only the user lines"], ["users", "Users and status", "Active, blocked and expired accounts"], ["usage", "Data by user", "Download and upload totals"], ["devices", "Data by device", "Totals for each MAC address"],
-  ["logins", "Login history", "Accepted and refused, with the reason"], ["sites", "Apps and sites by user", "Estimated active time and data"], ["guests", "Guest vouchers", "Who used them and for how long"], ["audit", "Admin activity", "Every change and who made it"]];
+  ["logins", "Login history", "Accepted and refused, with the reason"], ["guests", "Guest vouchers", "Who used them and for how long"], ["audit", "Admin activity", "Every change and who made it"]];
 
 export function Reports() {
   const { toast, can } = useShell(), now = new Date(), [a, setA] = useState(iso(new Date(now.getTime() - 6 * 864e5))), [b, setB] = useState(iso(now)), [busy, setBusy] = useState("");
@@ -29,7 +29,7 @@ export function Audit() {
 export function Alerts() {
   const d = useData<{ unread: number; items: { id: number; at: string; severity: string; message: string; read: boolean }[] }>("/alerts", 30_000), { can, refresh, toast } = useShell();
   return <div className="w"><Load q={d}>{(x) => x.items.length ? <>{x.unread > 0 && can("alerts.edit") && <div className="hd" style={{ alignItems: "center" }}><p>{x.unread} new</p><button className="btn" onClick={() => void post("/alerts/read").then(() => { void d.reload(); refresh(); }, (e) => toast(e.message))}>Mark all as read</button></div>}
-    {x.items.map((a) => <div className="li" key={a.id}><div><b style={{ fontWeight: a.read ? 400 : 600 }}>{a.message}</b><small>{when(a.at)}</small></div><Tag s={a.severity} /></div>)}</> : <Empty>No alerts. You will see data limits, unknown devices, repeated wrong logins and service problems here.</Empty>}</Load></div>;
+    {x.items.map((a) => <div className="li" key={a.id}><div><b style={{ fontWeight: a.read ? 400 : 600 }}>{a.message}</b><small>{when(a.at)}</small></div><Tag s={a.severity} /></div>)}</> : <Empty>No alerts. You will see unknown devices, repeated wrong logins and service problems here.</Empty>}</Load></div>;
 }
 
 interface Nas { id: number; name: string; ip: string; coa_port: number; last_seen_at: string | null }
@@ -38,8 +38,7 @@ export function System() {
   const d = useData<Sys>("/system", 20_000), nas = useData<Nas[]>("/nas"), { can, drawer, toast, version, ask, refresh } = useShell();
   useEffect(() => { if (version) { void nas.reload(); void d.reload(); } }, [version]);
   return <div className="w"><Load q={d}>{(x) => <>{!x.services.length && <div className="nt">The background worker has not reported yet. It checks everything every minute.</div>}
-    <div className="cd">{x.services.map((s) => <div className="c" key={s.name}><div className="hd" style={{ margin: 0 }}><h3>{s.name}</h3><Tag s={s.status} /></div><p className="s">{s.detail}</p><p className="s">Checked {when(s.checked_at).toLowerCase()}</p></div>)}
-      {!x.services.some((s) => s.name === "Site control") && <div className="c"><div className="hd" style={{ margin: 0 }}><h3>Site control</h3><Tag s="Not set up" /></div><p className="s">Needs a Linux machine that office Wi-Fi traffic passes through</p></div>}</div>
+    <div className="cd">{x.services.map((s) => <div className="c" key={s.name}><div className="hd" style={{ margin: 0 }}><h3>{s.name}</h3><Tag s={s.status} /></div><p className="s">{s.detail}</p><p className="s">Checked {when(s.checked_at).toLowerCase()}</p></div>)}</div>
     <div className="hd sec" style={{ alignItems: "center" }}><h2>Aruba access points</h2>{can("settings.manage") && <button className="btn" onClick={() => drawer(<NasForm />)}>Add access point</button>}</div>
     <Load q={nas}>{(l) => <Table head={["Name", "Address", "Disconnect port", "Last report", ""]} empty="None yet. Add the Instant virtual controller here, and logins from it are answered a few seconds later."
       rows={l.map((n) => ({ key: n.id, cells: [<b>{n.name}</b>, <span className="mac">{n.ip}</span>, n.coa_port, when(n.last_seen_at), can("settings.manage") ? <span style={{ display: "inline-flex", gap: 8 }}><button className="btn" onClick={() => drawer(<NasForm n={n} />)}>Edit</button>
@@ -62,7 +61,7 @@ function NasForm({ n }: { n?: Nas }) {
 }
 
 interface Acc { id: number; username: string; full_name: string; role: string; disabled: boolean; totp_on: boolean }
-const ROLES = [["admin", "Admin", "Everything, including panel accounts and backups"], ["operator", "Operator", "Users, devices, passwords, sessions, sites and vouchers"], ["readonly", "Read-only", "Can look and download reports, but change nothing"]];
+const ROLES = [["admin", "Admin", "Everything, including panel accounts and backups"], ["operator", "Operator", "Users, devices, passwords, sessions and vouchers"], ["readonly", "Read-only", "Can look and download reports, but change nothing"]];
 export function StaffPage() {
   const d = useData<Acc[]>("/auth/staff"), { drawer, version } = useShell();
   useEffect(() => { if (version) void d.reload(); }, [version]);

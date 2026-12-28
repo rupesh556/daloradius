@@ -131,8 +131,6 @@ class Server:
                 return px.reply(px.ACCESS_REJECT, p, secret, px.eap(fail))
         body = (px.eap(r.message) + px.attr(px.USER_NAME, a.username) + px.attr(px.SESSION_TIMEOUT, a.seconds)
                 + px.attr(px.INTERIM_INTERVAL, settings().interim_seconds) + px.wifi_keys(r.msk, p, secret))
-        if a.role:
-            body += px.vendor(px.ARUBA, 1, a.role)
         return px.reply(px.ACCESS_ACCEPT, p, secret, body)
 
     def _open(self, ip: str, mac: str) -> Open:

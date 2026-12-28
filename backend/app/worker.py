@@ -1,4 +1,4 @@
-"""Background work: enforce limits on running sessions, alerts, health checks, backups, clean-up."""
+"""Background work: end sessions that are no longer allowed, alerts, health checks, backups, clean-up."""
 import logging
 import smtplib
 import socket
@@ -13,8 +13,8 @@ from . import backup, policy, sessions
 from .audit import alert
 from .config import settings
 from .db import engine
-from .models import (Alert, Backup, LoginEvent, Nas, ServiceStatus, SiteUsage, Throttle, UsageDaily, User,
-                     WebSession, WifiSession)
+from .models import (Alert, Backup, LoginEvent, Nas, ServiceStatus, Throttle, UsageDaily, User, WebSession,
+                     WifiSession)
 from .util import local_day, utcnow
 
 logger = logging.getLogger("worker")
@@ -49,15 +49,6 @@ def close_stale(db: Session) -> int:
 
 def warn(db: Session) -> None:
     now = utcnow()
-    for u in db.scalars(select(User).where(User.quota_mb > 0, User.deleted_at.is_(None), User.status == "active")):
-        used, limit = policy.quota_used(db, u), u.quota_mb * 1_000_000
-        start = policy.period_start(u.quota_period)
-        for pct, sev in ((100, "warning"), (80, "info")):
-            if used >= limit * pct / 100:
-                hours = 24 * 400 if u.quota_period == "total" else 24 * 32
-                alert(db, sev, f"quota:{u.id}:{start}:{pct}:{u.quota_credit}",
-                      f"{u.full_name} has used {pct}% of their data limit.", hours)
-                break
     soon = select(User).where(User.kind == "user", User.deleted_at.is_(None), User.expires_at.between(
         now, now + timedelta(days=7)))
     for u in db.scalars(soon):
@@ -95,7 +86,7 @@ def health(db: Session, radius: list[tuple[str, str, int, str]] = ()) -> None:
     good = b and b.verified and b.at > now - timedelta(hours=26)
     _set(db, "Backup", "healthy" if good else "degraded", "Last backup restored and checked" if good else
          (b.detail if b else "No backup yet"))
-    _set(db, "Background worker", "healthy", "Limits, alerts and backups")
+    _set(db, "Background worker", "healthy", "Expiry, alerts and backups")
     db.commit()
 
 
@@ -143,8 +134,7 @@ def email(db: Session) -> None:
 
 
 def clean(db: Session) -> None:
-    now, day = utcnow(), local_day() - timedelta(days=settings().usage_keep_days)
-    db.execute(delete(SiteUsage).where(SiteUsage.day < day))
+    now = utcnow()
     db.execute(delete(LoginEvent).where(LoginEvent.at < now - timedelta(days=settings().usage_keep_days)))
     db.execute(delete(WifiSession).where(WifiSession.ended_at < now - timedelta(days=settings().usage_keep_days)))
     db.execute(delete(UsageDaily).where(UsageDaily.day < local_day() - timedelta(days=800)))

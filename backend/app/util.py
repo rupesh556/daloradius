@@ -34,10 +34,3 @@ def norm_mac(v: str) -> str:
 
 def private_mac(mac: str) -> bool:
     return bool(int(mac[:2], 16) & 2)
-
-
-def norm_domain(v: str) -> str:
-    v = re.sub(r"^https?://", "", v.strip().lower()).split("/")[0].removeprefix("www.").rstrip(".")
-    if len(v) > 253 or not re.fullmatch(r"([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", v):
-        raise ValueError("Enter a site name, such as example.com")
-    return v

@@ -7,8 +7,8 @@ const ICONS: Record<string, string> = {
   overview: "M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z",
   users: "M9 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM2 21c0-4 3-6 7-6s7 2 7 6M16 4a4 4 0 0 1 0 8M18 15c3 .6 4 3 4 6",
   devices: "M9.500 2h5A2.500 2.500 0 0 1 17 4.500v15a2.500 2.500 0 0 1-2.500 2.500h-5A2.500 2.500 0 0 1 7 19.500v-15A2.500 2.500 0 0 1 9.500 2zM11 18h2",
-  sessions: "M2 12h4l3-8 5 16 3-8h5", limits: "M4 18a9 9 0 1 1 16 0M12 14l4-5",
-  sites: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM6 6l12 12", vouchers: "M3 7h18v4a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4zM14 7v11",
+  sessions: "M2 12h4l3-8 5 16 3-8h5",
+  vouchers: "M3 7h18v4a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4zM14 7v11",
   reports: "M5 21V11M12 21V4M19 21v-7", audit: "M6 3h9l4 4v14H6zM9 12h7M9 16h7",
   system: "M4.500 4h15A1.500 1.500 0 0 1 21 5.500v3a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 8.500v-3A1.500 1.500 0 0 1 4.500 4zM4.500 14h15a1.500 1.500 0 0 1 1.500 1.500v3a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 18.500v-3A1.500 1.500 0 0 1 4.500 14zM7 7h.01M7 17h.01",
   alerts: "M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4", staff: "M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6zM9 12l2 2 4-4",
@@ -32,8 +32,6 @@ export const when = (at: string | null) => {
     : d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) + ", " + clock(at);
 };
 export const day = (iso: string) => new Date(iso + "T00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
-export const speed = (k: number) => (!k ? "No limit" : k >= 1000 ? +(k / 1000).toFixed(1) + " Mbps" : k + " Kbps");
-export const PERIOD: Record<string, string> = { day: "per day", week: "per week", month: "per month", total: "in total" };
 const initials = (n: string) => n.split(/\s+/).map((w) => [...w][0] ?? "").join("").slice(0, 2).toUpperCase();
 
 // ---- Small pieces ----
@@ -48,10 +46,6 @@ export const Who = ({ name, sub, onClick }: { name: string; sub: string; onClick
   return onClick ? <button className="lk who" onClick={onClick}>{body}</button> : <div className="who">{body}</div>;
 };
 export const Empty = ({ children }: { children: ReactNode }) => <p className="em">{children}</p>;
-export const SiteName = ({ name, site }: { name: string; site: string }) => (
-  <div><b style={{ fontWeight: 600 }}>{name}</b>{name !== site && <small className="s" style={{ display: "block" }}>{site}</small>}</div>
-);
-
 export function Table({ head, rows, empty }: { head: string[]; rows: { key: string | number; cells: ReactNode[] }[]; empty: string }) {
   if (!rows.length) return <Empty>{empty}</Empty>;
   return (
@@ -73,10 +67,6 @@ export function Bars({ days }: { days: { day: string; bytes: number }[] }) {
 }
 
 export const Meter = ({ part }: { part: number }) => <u><i style={{ width: Math.min(100, Math.max(0, part * 100)) + "%" }} /></u>;
-
-export const Switch = ({ on, label, onChange, disabled }: { on: boolean; label: string; onChange: () => void; disabled?: boolean }) => (
-  <button className="sw" role="switch" aria-checked={on} aria-label={label} onClick={onChange} disabled={disabled} />
-);
 
 export function Field({ label, err, hint, children }: { label: string; err?: string; hint?: string; children: ReactNode }) {
   return <label>{label}{children}{err ? <span className="er" role="alert">{err}</span> : hint ? <span className="er w">{hint}</span> : null}</label>;

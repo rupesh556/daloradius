@@ -14,7 +14,7 @@ from sqlalchemy.exc import DBAPIError
 from app import backup, deps
 from app.config import settings
 from app.main import app
-from app.models import AuditLog, LoginEvent, SiteUsage, UsageDaily, User
+from app.models import AuditLog, LoginEvent, UsageDaily, User
 from app.security import encrypt
 from app.util import local_day, utcnow
 from tests.conftest import HDR, MAC1, MAC2, MAC3, PW, sign_in, user_json
@@ -82,7 +82,7 @@ def test_every_route_needs_sign_in(db):
                       .replace("{pid}", "1").replace("{nid}", "1").replace("{name}", "users"), json={})
         assert r.status_code == 401, (method, path, r.status_code)
         n += 1
-    assert n > 45
+    assert n > 35
 
 
 def test_role_limits(db, make):
@@ -92,7 +92,7 @@ def test_role_limits(db, make):
     for c, bad in ((ro, [("GET", f"/users/{u.id}/password"), ("POST", f"/users/{u.id}/status"), ("POST", "/vouchers"),
                          ("GET", "/audit"), ("GET", "/reports/audit"), ("GET", "/auth/staff"),
                          ("DELETE", f"/users/{u.id}")]),
-                   (op, [("DELETE", f"/users/{u.id}"), ("POST", "/plans"), ("GET", "/audit"), ("GET", "/auth/staff"),
+                   (op, [("DELETE", f"/users/{u.id}"), ("GET", "/audit"), ("GET", "/auth/staff"),
                          ("POST", "/nas"), ("POST", "/backups"), ("GET", "/users-import/template")])):
         for method, path in bad:
             body = {"status": "blocked"} if path.endswith("status") else {}
@@ -179,16 +179,16 @@ def _xlsx(admin, rows):
 
 def test_excel_import(db, admin, make):
     make()
-    ok = ["Asha Rao", "asha.rao", "Asha@12345", "Billing", "Accounts", "", MAC2, "10 Mbps", 2, "2099-01-31"]
-    bad = [ok, ["Bad", "asha.rao", "Asha@12345", "", "HR", "", MAC1, "9 Gbps", "", ""],
-           ["", "x", "1", "", "", "", "zz", "", "abc", "soon"]]
+    ok = ["Asha Rao", "asha.rao", "Asha@12345", "Billing", "Accounts", "", MAC2, "2099-01-31"]
+    bad = [ok, ["Bad", "asha.rao", "Asha@12345", "", "HR", "", MAC1, ""],
+           ["", "x", "1", "", "", "", "zz", "soon"]]
     r = admin.post(f"{V}/users-import", params={"commit": True}, files=_xlsx(admin, bad)).json()
-    assert r["added"] == 0 and [e["row"] for e in r["errors"]] == [3, 4] and len(r["errors"][0]["errors"]) == 3
+    assert r["added"] == 0 and [e["row"] for e in r["errors"]] == [3, 4] and len(r["errors"][0]["errors"]) == 2
     r = admin.post(f"{V}/users-import", files=_xlsx(admin, [ok])).json()
     assert r["ready"] == 1 and r["added"] == 0 and db.query(User).count() == 1
     assert admin.post(f"{V}/users-import", params={"commit": True}, files=_xlsx(admin, [ok])).json()["added"] == 1
     u = admin.get(f"{V}/users", params={"q": "asha"}).json()["items"][0]
-    assert u["quota_mb"] == 2000 and u["plan"] == "10 Mbps" and u["expires_on"] == "2099-01-31"
+    assert u["expires_on"] == "2099-01-31"
     assert admin.post(f"{V}/users-import", files={"file": ("a.xlsx", b"junk")}).status_code == 422
 
 
@@ -212,39 +212,14 @@ def test_excel_export(db, admin, make):
     assert admin.get(f"{V}/audit", params={"q": "with Wi-Fi passwords"}).text.count("Exported users with") == 1
 
 
-# ---- Sites, limits, reports ----
+# ---- Reports ----
 
-def test_site_block_is_per_user(admin, make, db):
-    a, b = make(), make("priya.nair", MAC2)
-    db.add_all([SiteUsage(user_id=a.id, day=local_day(), site="teams.microsoft.com", bytes=10**9, active_minutes=134,
-                          last_minute=utcnow(), last_seen_at=utcnow()),
-                SiteUsage(user_id=a.id, day=local_day(), site="other", bytes=5, active_minutes=0, last_seen_at=utcnow())])
-    db.commit()
-    assert admin.post(f"{V}/sites/users/{a.id}", json={"site": "https://www.instagram.com/x", "blocked": True}).json()[
-        "site"] == "instagram.com"
-    ra = admin.get(f"{V}/sites/users/{a.id}").json()
-    blocked = {s["site"] for s in ra["used"] + ra["not_used"] if s["blocked"]}
-    assert blocked == {"instagram.com"} and ra["used"][0]["minutes"] == 134 and ra["used"][0]["active_now"]
-    assert not any(s["blocked"] for s in admin.get(f"{V}/sites/users/{b.id}").json()["not_used"])
-    assert admin.post(f"{V}/sites/users/{a.id}", json={"site": "not a site", "blocked": True}).status_code == 422
-
-
-def test_quota_reset_and_add(admin, make, db):
-    u = make(quota_mb=1000)
-    db.add(UsageDaily(user_id=u.id, mac=MAC1, day=local_day(), up_bytes=0, down_bytes=1_200_000_000))
-    db.commit()
-    assert admin.get(f"{V}/limits").json()[0]["used"] == 1_200_000_000
-    assert admin.post(f"{V}/users/{u.id}/quota", json={"action": "add", "add_mb": 500}).json()["quota_used"] == 700_000_000
-    assert admin.post(f"{V}/users/{u.id}/quota", json={"action": "reset"}).json()["quota_used"] == 0
-
-
-@pytest.mark.parametrize("name", ["master", "users", "usage", "devices", "logins", "guests", "sites", "audit"])
+@pytest.mark.parametrize("name", ["master", "users", "usage", "devices", "logins", "guests", "audit"])
 def test_reports(admin, make, db, name):
     u = make("asha.rao")
     u.full_name, u.team = "=HYPERLINK(1)", "लेखा विभाग"
     db.add_all([LoginEvent(username="x", ok=False, reason="Wrong password"),
-                UsageDaily(user_id=u.id, mac=MAC1, day=local_day(), up_bytes=1, down_bytes=2_000_000),
-                SiteUsage(user_id=u.id, day=local_day(), site="youtube.com", bytes=9, active_minutes=1)])
+                UsageDaily(user_id=u.id, mac=MAC1, day=local_day(), up_bytes=1, down_bytes=2_000_000)])
     db.commit()
     admin.post(f"{V}/vouchers", json={"guest_name": "Visitor"})
     for fmt, head in (("csv", b"\xef\xbb\xbf"), ("xlsx", b"PK"), ("pdf", b"%PDF")):
@@ -261,17 +236,15 @@ def test_master_report(admin, make, db):
     make("no.use", MAC2)
     db.add_all([LoginEvent(username="asha.rao", user_id=u.id, ok=True), LoginEvent(username="asha.rao", user_id=u.id, ok=False),
                 UsageDaily(user_id=u.id, mac=MAC1, day=local_day(), up_bytes=1_000_000, down_bytes=2_000_000),
-                UsageDaily(user_id=u.id, mac=MAC1, day=local_day() - timedelta(days=30), up_bytes=0, down_bytes=9_000_000),
-                SiteUsage(user_id=u.id, day=local_day(), site="youtube.com", bytes=9, active_minutes=7),
-                SiteUsage(user_id=u.id, day=local_day(), site="example.com", bytes=9, active_minutes=2)])
+                UsageDaily(user_id=u.id, mac=MAC1, day=local_day() - timedelta(days=30), up_bytes=0, down_bytes=9_000_000)])
     db.commit()
     get = lambda c, fmt: c.get(f"{V}/reports/master", params={"fmt": fmt})
     wb = load_workbook(io.BytesIO(get(admin, "xlsx").content))
     assert wb.sheetnames == ["Summary", "Users and status", "Data by user", "Data by device", "Login history",
-                             "Guest vouchers", "Apps and sites by user", "Admin activity"]
+                             "Guest vouchers", "Admin activity"]
     head, one, two = list(wb["Summary"].values)
     row = dict(zip(head, one))
-    assert (row["Total MB"], row["Logins"], row["Refused"], row["Most used site"]) == (3, 1, 1, "YouTube (7 min)")
+    assert (row["Total MB"], row["Logins"], row["Refused"]) == (3, 1, 1)
     assert dict(zip(head, two))["Total MB"] == 0 and len(get(admin, "csv").text.splitlines()) == 3
     assert "Wifi@1234" not in str([list(w.values) for w in wb])
     look = sign_in(db, "readonly")
@@ -324,7 +297,7 @@ def test_user_sees_only_self(db, make):
     assert c.post(f"{V}/me/login", json={"username": "rahul.sharma", "password": "nope"}).status_code == 401
     assert c.post(f"{V}/me/login", json={"username": "Rahul.Sharma", "password": "Wifi@1234"}).status_code == 200
     assert c.get(f"{V}/me").json()["username"] == "rahul.sharma"
-    for p in ("/users", "/users/2", "/overview", "/audit", "/sites/users/1", "/auth/staff"):
+    for p in ("/users", "/users/2", "/overview", "/audit", "/auth/staff"):
         assert c.get(V + p).status_code == 401, p
     assert c.post(f"{V}/me/password", json={"current": "bad", "new": "NewPass@1"}).status_code == 422
     assert c.post(f"{V}/me/password", json={"current": "Wifi@1234", "new": "NewPass@1"}).status_code == 200
@@ -373,17 +346,6 @@ def test_access_points_and_accounts(admin):
     body = {"disabled": True, "my_password": PW, "my_code": pyotp.TOTP(admin.secret).now()}
     assert admin.patch(f"{V}/auth/staff/{r.json()['id']}", json=body).status_code == 200
     assert c.get(f"{V}/users").status_code == 401  # signed out at once
-
-
-def test_plans(admin, make):
-    r = admin.post(f"{V}/plans", json={"name": "5 Mbps", "down_kbps": 5000, "up_kbps": 5000})
-    assert "aruba_role" in r.json()["detail"]
-    pid = admin.post(f"{V}/plans", json={"name": "5 Mbps", "down_kbps": 5000, "aruba_role": "wifi-5m"}).json()["id"]
-    u = make(plan_id=pid)
-    assert admin.delete(f"{V}/plans/{pid}").status_code == 409
-    assert admin.put(f"{V}/plans/{pid}", json={"name": "5 Mbps", "down_kbps": 6000, "aruba_role": "wifi-5m"}).is_success
-    admin.delete(f"{V}/users/{u.id}")
-    assert admin.delete(f"{V}/plans/{pid}").status_code == 200
 
 
 def test_sign_in_lock_is_per_address(admin, monkeypatch):

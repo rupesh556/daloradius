@@ -1,5 +1,5 @@
 import { useEffect, type FormEvent } from "react";
-import { post, type Plan, type Voucher } from "../api";
+import { post, type Voucher } from "../api";
 import { DrawerHead, Empty, Field, Load, useData, useSave, useShell, when } from "../ui";
 
 const LONG: [number, string][] = [[120, "2 hours"], [480, "8 hours"], [1440, "1 day"], [4320, "3 days"], [10080, "7 days"], [43200, "30 days"]];
@@ -18,17 +18,16 @@ export function Vouchers() {
 }
 
 export function VoucherForm() {
-  const { drawer, refresh, toast } = useShell(), { err, busy, save } = useSave(), plans = useData<Plan[]>("/plans");
+  const { drawer, refresh, toast } = useShell(), { err, busy, save } = useSave();
   const go = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault(); const f = new FormData(e.currentTarget), n = (k: string) => Number(f.get(k)) || 0;
-    const b = { count: n("count") || 1, valid_minutes: n("valid"), guest_name: f.get("guest"), sponsor: f.get("sponsor"), plan_id: n("plan") || null, quota_mb: Math.round(n("quota") * 1000), device_limit: n("devices") || 1 };
+    const b = { count: n("count") || 1, valid_minutes: n("valid"), guest_name: f.get("guest"), sponsor: f.get("sponsor"), device_limit: n("devices") || 1 };
     void save(async () => { await post("/vouchers", b); refresh(); drawer(null); toast(b.count > 1 ? `${b.count} vouchers created` : "Voucher created"); });
   };
   return <><DrawerHead><h2>New voucher</h2></DrawerHead><form onSubmit={go}>{err._ && <div className="er2" role="alert">{err._}</div>}
     <div className="two"><Field label="How many" err={err.count}><input className="in" name="count" type="number" min="1" max="100" defaultValue="1" /></Field>
       <Field label="Valid for"><select className="in" name="valid" defaultValue="1440">{LONG.map(([m, t]) => <option key={m} value={m}>{t}</option>)}</select></Field></div>
     <Field label="Guest name (optional)" err={err.guest_name}><input className="in" name="guest" maxLength={120} /></Field><Field label="Invited by (optional)" err={err.sponsor}><input className="in" name="sponsor" maxLength={120} /></Field>
-    <Field label="Speed plan"><select className="in" name="plan"><option value="">No limit</option>{plans.data?.filter((p) => p.aruba_role).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>
-    <div className="two"><Field label="Data limit in GB (0 for none)" err={err.quota_mb}><input className="in" name="quota" type="number" min="0" step="0.5" defaultValue="0" /></Field><Field label="Phones per voucher" err={err.device_limit}><input className="in" name="devices" type="number" min="1" max="5" defaultValue="1" /></Field></div>
+    <Field label="Phones per voucher" err={err.device_limit}><input className="in" name="devices" type="number" min="1" max="5" defaultValue="1" /></Field>
     <div className="ft"><button className="btn p" disabled={busy}>Create</button><button type="button" className="btn" onClick={() => drawer(null)}>Cancel</button></div></form></>;
 }

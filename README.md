@@ -1,20 +1,19 @@
 # daloradius
 
 Wi-Fi access management for an Aruba Instant (AP-225) office network: users,
-allowed devices, internet limits, site control and reports, run from one admin
-panel.
+allowed devices, guest vouchers and reports, run from one admin panel.
 
 This is our own software. It is not the open-source daloRADIUS project.
 
 ## Status
 
-All parts are written and tested on a development machine. **Nothing has been
-tested on the office's real Aruba access points yet**, so do not move the office
+All parts are written and tested on a development machine. On the office's real
+Aruba access points only a first phone login has been reported to work, so do not move the office
 Wi-Fi to it before the lab checklist in `deploy/README.md` passes.
 
 | Folder | What it holds |
 |---|---|
-| `backend/` | Python: panel API, our own RADIUS server, limits, alerts, reports, backups, site control |
+| `backend/` | Python: panel API, our own RADIUS server, alerts, reports, backups |
 | `frontend/` | Admin panel and the user's own page |
 | `deploy/` | Install script, Apache2 and service files. **Setup guide: `deploy/README.md`** |
 | `docs/decisions.md` | What has been decided, what is tested and what is open |

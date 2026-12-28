@@ -27,15 +27,13 @@ permissions.
 - So Wi-Fi passwords must be stored encrypted but recoverable. Admin panel
   passwords are separate, hashed with Argon2id, and never shown.
 
-## Site control
+## Removed on 2026-12-28
 
-- Per user: sites and apps used, active time, and internet used.
-- A site can be blocked for one user without affecting others. No categories.
-- Nothing is installed on users' phones.
-- Active time counts only minutes with real traffic. It is an estimate, less
-  exact for chat apps, and cannot see mobile data or traffic inside a VPN.
-- No collection of search terms, messages or page contents, and no TLS
-  interception.
+The owner removed site control (blocking and listing sites) and speed plans with
+data limits. Data used is still counted and shown. Blocking an app by its Aruba
+(AppRF) name had failed on the real access points, and no Wi-Fi traffic may pass
+through a machine of ours. `original-spec.md` and `ui-preview/` still show both
+features, as the first design.
 
 ## Stack and hosting
 
@@ -60,8 +58,8 @@ choice, 2026-12-25).
 
 ## How it is built
 
-- Our RADIUS server (`backend/app/radius/`) checks the password, MAC, status,
-  expiry and limits. It does not depend on the panel or Apache2. It accepts one
+- Our RADIUS server (`backend/app/radius/`) checks the password, MAC, status
+  and expiry. It does not depend on the panel or Apache2. It accepts one
   method only, PEAP with MSCHAPv2, over TLS 1.2. OpenSSL does the encryption.
 - Being our own, it has not had years of public testing as FreeRADIUS has. So
   only the access points may reach its ports (firewall), and the lab checklist
@@ -70,15 +68,7 @@ choice, 2026-12-25).
   (`deploy/recover.sh`). Office data is never kept in the repository.
 - The second RADIUS server reads its own copy of the database. If the main one is
   down, logins go on and records are kept on disk until it returns.
-- Speed: this software sends an Aruba role name. Aruba applies the speed.
-- Data limits depend on Aruba's usage reports, so a user can go a little over.
 - Disconnect counts as done only when Aruba confirms it.
-- No Wi-Fi traffic may pass through a machine of ours.
-- Blocking an app by its Aruba (AppRF) name failed on the real access points on
-  2026-12-26: YouTube kept working while most traffic was shown as "incomplete".
-- So site control works by name: Aruba redirects only DNS of the Wi-Fi role to the
-  main server, which refuses names blocked for that user. Data per site is unknown.
-  Not yet tried on the real access points. The Linux gateway stays as an option.
 
 ## Built and tested
 
@@ -91,10 +81,9 @@ approvals. "Tested" means on a development machine, not on the office network.
 | 1 | Admin login with 2FA, roles, audit log | Automatic tests and a real browser |
 | 2 | Users, MAC addresses, Excel import | Automatic tests; adding users in a browser |
 | 3 | Wi-Fi login, two RADIUS servers, live sessions | Our own RADIUS server with a separate phone login program (eapol_test), and forged packets; main database stopped |
-| 4 | Expiry, data and speed limits | Automatic tests with a simulated access point. **Actual speed not tested** |
+| 4 | Expiry | Automatic tests with a simulated access point |
 | 5 | Guest vouchers and the user's own page | Simulated phone, real browser |
 | 6 | Reports and alerts | Automatic tests. Alert email not tested with a real mail server |
-| 7 | Site control | By name: real DNS lookups on a development machine. Gateway: Linux traffic between virtual machines. Neither with real apps or phones |
 | 8 | Backup, security and load | Backup restored and checked; server rebuilt from a recovery file; 300 logins, 25 at once, in about 6 seconds |
 
 ## Still open
@@ -102,4 +91,4 @@ approvals. "Tested" means on a development machine, not on the office network.
 - Security type and RADIUS settings of the current office network.
 - Every item in the lab checklist in `deploy/README.md`.
 - Which machine becomes the second server.
-- Written notice to users that site names, time and data are recorded.
+- Written notice to users that connections and data used are recorded.

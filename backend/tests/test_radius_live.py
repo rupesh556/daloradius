@@ -20,7 +20,7 @@ import pytest
 from sqlalchemy import select
 
 from app import worker
-from app.models import Alert, LoginEvent, Nas, Plan, UsageDaily, User, Voucher, WifiSession
+from app.models import Alert, LoginEvent, Nas, UsageDaily, User, Voucher, WifiSession
 from app.radius import mschap, packet as px
 from app.security import encrypt
 from app.util import utcnow
@@ -116,14 +116,14 @@ def test_password_proof_matches_the_standard():
 
 @needs_phone
 def test_login_rules(db, make, radius):
-    u = make(plan_id=db.scalar(select(Plan.id).where(Plan.name == "10 Mbps")))
+    u = make()
     make("priya.nair", MAC2, 'Pa"ss\\ w0rd')
     make("asha.rao", MAC3, "पासवर्ड१२३")
     ok, out = phone(radius, "rahul.sharma", "Wifi@1234", MAC1)
     assert ok, out[-1500:] + radius.log.read_text()[-3000:]
     assert "MPPE keys OK: 1  mismatch: 0" in out  # the phone and Aruba hold the same Wi-Fi keys
     final = out[out.rindex("code=2 (Access-Accept)"):]
-    assert "wifi-10m".encode().hex() in final and "Session-Timeout" in final and "Acct-Interim-Interval" in final
+    assert "Session-Timeout" in final and "Acct-Interim-Interval" in final
     assert not phone(radius, "rahul.sharma", "wrong-password", MAC1)[0]
     assert not phone(radius, "rahul.sharma", "Wifi@1234", "DC:A6:32:93:E9:E0")[0]  # right password, unknown phone
     assert not phone(radius, "rahul.sharma", "Wifi@1234", MAC2)[0]  # someone else's phone

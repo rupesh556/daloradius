@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from .. import policy, sessions
 from ..deps import ROLES, Actor, need
-from ..models import Device, LoginEvent, Plan, UsageDaily, User, WebSession, WifiSession
+from ..models import Device, LoginEvent, UsageDaily, User, WebSession, WifiSession
 from ..security import decrypt, encrypt
 from ..util import day_end, day_start, local_day, norm_mac, private_mac, utcnow
 
@@ -29,10 +29,6 @@ class UserIn(BaseModel):
     description: str = Field("", max_length=300)
     mac: str | None = None
     device_label: str = Field("", max_length=80)
-    plan_id: int | None = None
-    quota_mb: int = Field(0, ge=0, le=100_000_000)
-    quota_period: str = Field("day", pattern="^(day|week|month|total)$")
-    quota_action: str = Field("block", pattern="^(block|notify)$")
     device_limit: int = Field(1, ge=1, le=10)
     starts_on: date | None = None
     expires_on: date | None = None
@@ -93,8 +89,7 @@ def today_usage(db: Session) -> dict[int, int]:
 def user_out(u: User, used: int = 0, online: bool = False) -> dict:
     return {"id": u.id, "username": u.username, "full_name": u.full_name, "team": u.team,
             "department": u.department, "description": u.description, "status": policy.state(u),
-            "plan_id": u.plan_id, "plan": u.plan.name if u.plan else "No limit", "quota_mb": u.quota_mb,
-            "quota_period": u.quota_period, "quota_action": u.quota_action, "device_limit": u.device_limit,
+            "device_limit": u.device_limit,
             "starts_on": local_day(u.starts_at) if u.starts_at else None,
             "expires_on": local_day(u.expires_at) if u.expires_at else None, "used_today": int(used),
             "online": online, "devices": [device_out(d) for d in u.devices]}
@@ -113,15 +108,12 @@ def _taken(db: Session, b: UserIn, uid: int | None = None, device_id: int | None
                                                       Device.id != (device_id or 0)))):
         if o.user_id != uid or device_id:
             err["mac"] = f"This MAC already belongs to {o.user.full_name}."
-    if b.plan_id and not db.get(Plan, b.plan_id):
-        err["plan_id"] = "Choose a plan from the list."
     if b.starts_on and b.expires_on and b.starts_on > b.expires_on:
         err["expires_on"] = "The expiry date is before the start date."
     return err
 
 
-FIELDS = ("full_name", "username", "team", "department", "description", "plan_id", "quota_mb", "quota_period",
-          "quota_action", "device_limit")
+FIELDS = ("full_name", "username", "team", "department", "description", "device_limit")
 
 
 def _apply(u: User, b: UserIn) -> None:
@@ -207,7 +199,6 @@ def user_get(uid: int, actor: Actor = Depends(need("users.view"))):
     logins = db.scalars(select(LoginEvent).where(LoginEvent.user_id == uid).order_by(LoginEvent.id.desc()).limit(10))
     return user_out(u, per.get(local_day(), 0), bool(sessions.open_sessions(db, uid))) | {
         "history": [{"day": d, "bytes": int(per.get(d, 0))} for d in days],
-        "quota_used": policy.quota_used(db, u) if u.quota_mb else 0, "blocked_sites": policy.blocked_sites(db, uid),
         "logins": [{"at": e.at, "ok": e.ok, "reason": e.reason, "mac": e.mac} for e in logins]}
 
 
@@ -229,9 +220,9 @@ def user_edit(uid: int, b: UserIn, actor: Actor = Depends(need("users.edit"))):
     if changed:
         actor.log("Edited user", u.username, changed=changed)
     save(db)
-    # A new password, plan or username must reach a phone that is already online.
+    # A new password or username must reach a phone that is already online.
     drop = sessions.drop_user(db, uid, "Settings changed") if (
-        b.password or {"plan_id", "username"} & changed.keys()) else {"error": ""}
+        b.password or "username" in changed) else {"error": ""}
     db.commit()
     return user_out(u) | {"warning": drop["error"]}
 
@@ -266,24 +257,6 @@ def user_status(uid: int, b: StatusIn, actor: Actor = Depends(need("users.block"
     drop = sessions.drop_user(db, uid, "Account blocked") if b.status == "blocked" else {"error": ""}
     db.commit()
     return user_out(u) | {"warning": drop["error"]}
-
-
-class QuotaIn(BaseModel):
-    action: str = Field(pattern="^(reset|add)$")
-    add_mb: int = Field(0, ge=0, le=1_000_000)
-
-
-@router.post("/users/{uid}/quota")
-def user_quota(uid: int, b: QuotaIn, actor: Actor = Depends(need("users.edit"))):
-    u = get_user(actor.db, uid, lock=True)
-    start = policy.period_start(u.quota_period)
-    now_credit = u.quota_credit if u.quota_credit_from == start else 0
-    u.quota_credit = (policy.used_bytes(actor.db, uid, start) if b.action == "reset"
-                      else now_credit + b.add_mb * 1_000_000)
-    u.quota_credit_from = start
-    actor.log("Reset data limit" if b.action == "reset" else "Added data", u.username, add_mb=b.add_mb)
-    actor.db.commit()
-    return {"quota_used": policy.quota_used(actor.db, u)}
 
 
 @router.delete("/users/{uid}")
@@ -389,8 +362,8 @@ def device_delete(did: int, actor: Actor = Depends(need("devices.edit"))):
 
 # ---- Excel import ----
 
-COLUMNS = ["Full name", "Username", "Password", "Team", "Department", "Description", "MAC address", "Speed plan",
-           "Daily data GB", "Expiry date"]
+COLUMNS = ["Full name", "Username", "Password", "Team", "Department", "Description", "MAC address",
+           "Expiry date"]
 
 
 @router.get("/users-import/template")
@@ -399,7 +372,7 @@ def template(actor: Actor = Depends(need("users.import"))):
     ws = wb.active
     ws.title = "Users"
     ws.append(COLUMNS)
-    for i, w in enumerate([24, 20, 18, 18, 18, 30, 20, 14, 14, 14]):
+    for i, w in enumerate([24, 20, 18, 18, 18, 30, 20, 14]):
         ws.column_dimensions[chr(65 + i)].width = w
     for row in ws.iter_rows(min_row=2, max_row=1001):  # text, so Excel does not reshape MACs and passwords
         for c in (row[1], row[2], row[6]):
@@ -428,8 +401,6 @@ def export(passwords: bool = False, actor: Actor = Depends(need("reports.export"
     for n, u in enumerate(rows, 2):
         line = {"Full name": u.full_name, "Username": u.username, "Team": u.team, "Department": u.department,
                 "Description": u.description, "MAC address": ", ".join(d.mac for d in u.devices),
-                "Speed plan": u.plan.name if u.plan else "",
-                "Daily data GB": u.quota_mb / 1000 if u.quota_mb and u.quota_period == "day" else None,
                 "Expiry date": local_day(u.expires_at).isoformat() if u.expires_at else "",
                 "Status": policy.state(u).title()}
         if passwords:
@@ -455,8 +426,7 @@ def _text(v) -> str:
 
 MESSAGES = {"full_name": "Full name is missing", "username": "Username needs 3 to 32 letters, numbers, dots or dashes",
             "password": "Password needs 8 to 64 ordinary characters", "department": "Department is missing",
-            "mac": "MAC address is not right", "expires_on": "Expiry date is not right",
-            "quota_mb": "Daily data is not right"}
+            "mac": "MAC address is not right", "expires_on": "Expiry date is not right"}
 
 
 @router.post("/users-import")
@@ -472,7 +442,6 @@ def user_import(file: UploadFile, commit: bool = False, actor: Actor = Depends(n
         raise HTTPException(422, "This is not an Excel (.xlsx) file") from None
     if not rows or [_text(c).lower() for c in rows[0]] != [c.lower() for c in COLUMNS]:
         raise HTTPException(422, "The first row does not match the template. Download the template and use it.")
-    plans = {p.name.lower(): p.id for p in db.scalars(select(Plan))}
     seen: dict[str, dict[str, int]] = {"username": {}, "mac": {}}
     good, errors = [], []
     for n, row in enumerate(rows[1:], 2):
@@ -480,23 +449,14 @@ def user_import(file: UploadFile, commit: bool = False, actor: Actor = Depends(n
         if not any(_text(c) for c in r):
             continue
         bad = []
-        exp = r[9].date() if hasattr(r[9], "date") else (_text(r[9]) or None)
-        try:
-            quota = round(float(_text(r[8]) or 0) * 1000)
-        except ValueError:
-            quota = -1
+        exp = r[7].date() if hasattr(r[7], "date") else (_text(r[7]) or None)
         try:
             b = UserIn(full_name=_text(r[0]), username=_text(r[1]), password=_text(r[2]), team=_text(r[3]),
-                       department=_text(r[4]), description=_text(r[5]), mac=_text(r[6]) or None, quota_mb=quota,
-                       expires_on=exp)
+                       department=_text(r[4]), description=_text(r[5]), mac=_text(r[6]) or None, expires_on=exp)
         except ValidationError as e:
             errors.append({"row": n, "errors": sorted({MESSAGES.get(str(x["loc"][0]), "Value is not right")
                                                        for x in e.errors()})})
             continue
-        if _text(r[7]):
-            b.plan_id = plans.get(_text(r[7]).lower())
-            if not b.plan_id:
-                bad.append(f"Speed plan \"{_text(r[7])}\" does not exist")
         if not b.mac:
             bad.append("MAC address is missing")
         for k, name in (("username", "Username"), ("mac", "MAC address")):

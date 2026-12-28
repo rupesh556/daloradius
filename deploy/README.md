@@ -6,8 +6,6 @@ Ubuntu Server 24.04 on the office's own machines.
 |---|---|---|
 | Main server | `deploy/install.sh main` | Panel, database, worker, RADIUS server 1 |
 | Second server | `deploy/install.sh radius2` | RADIUS server 2 and a live copy of the database |
-| Main (optional) | `deploy/install.sh sites` | Site control by name. No Wi-Fi traffic passes through it |
-| Gateway (optional) | `deploy/install.sh gateway` | Site control with data. Wi-Fi internet traffic must pass through it |
 
 Start with the main server and one test access point or SSID. Do not change the
 office's working Wi-Fi until the lab checklist below has passed.
@@ -52,14 +50,6 @@ Take a config backup first and work after office hours.
    step 1. Otherwise add every access point's address.
 4. Make a **test** SSID: WPA2-Enterprise, both RADIUS servers, accounting on with
    the shortest interval offered.
-5. For each speed plan, make a role with the exact name shown in the panel
-   (`wifi-10m`, `wifi-20m`, `wifi-50m`) and its per-user bandwidth limit. Aruba's
-   own documentation gives this form, in Kbps:
-   ```
-   wlan access-rule wifi-10m
-     bandwidth-limit peruser downstream 10240
-     bandwidth-limit peruser upstream 10240
-   ```
 
 ### Phone settings
 
@@ -79,8 +69,7 @@ not validate".
 - [ ] Live sessions shows the phone, and its data grows
 - [ ] Disconnect in the panel really disconnects the phone
 - [ ] Blocking a user disconnects them and keeps them out
-- [ ] Each speed plan gives the right speed in a speed test
-- [ ] The phone's IP address appears in Live sessions (site control needs it)
+- [ ] The phone's IP address appears in Live sessions
 - [ ] With RADIUS server 1 off, a phone still connects through server 2
 - [ ] Android, iPhone and Windows all connect
 
@@ -123,57 +112,10 @@ Then run `deploy/install.sh radius2`. If the main server stops, logins continue
 from the copy and records wait on disk until it is back. The panel does not work
 during that time.
 
-## 4. Site control
-
-There are two ways. Way A is the one chosen for this office.
-
-### Way A: by name, on the main server
-
-No Wi-Fi traffic passes through the server. Aruba sends it only the question
-"what is the address of this site?" (DNS), and it gives no answer for a site that
-is blocked for that user. It shows which sites were opened and a rough time, but
-not the data used on each site.
-
-1. On the main server run `sudo deploy/install.sh sites`. It finds the DNS server
-   to ask; to choose another, `sudo WM_DNS=ADDRESS deploy/install.sh sites`.
-   Any firewall must allow UDP and TCP 53 from the Wi-Fi network to the server.
-2. Test it before touching Aruba: `nslookup google.com SERVER-ADDRESS`.
-3. On Aruba, in the role of **the test Wi-Fi only**, add at the top: Access control,
-   Network, dns, Destination-NAT, IP `SERVER-ADDRESS`, port `53`, to all
-   destinations. Keep "Allow any" last. Add Deny for custom TCP 853, which is the
-   phone's own private DNS.
-4. The panel must know the phone's address: Live sessions must show it.
-
-If a blocked site still opens, `sudo deploy/check-sites.sh` finds where it goes wrong.
-
-If the server stops, this Wi-Fi cannot open sites until the Aruba rule is
-removed. **Always remove the Aruba rule first**, then
-`sudo systemctl disable --now wifi-gateway` to turn it off. A VPN or an app that
-uses its own hidden DNS can get around it.
-After a rebuild on a new server, run `install.sh sites` again.
-
-### Way B: all traffic through a Linux gateway
-
-The gateway needs two network ports: one to the Wi-Fi network, one to the
-internet router. It must see each phone's own IP address, so Aruba must bridge
-the Wi-Fi to a VLAN and not use its own address translation, and phones must use
-the gateway as their router.
-
-1. Copy `/etc/wifi-manager/env` from the main server and change `DATABASE_URL` to
-   its address. Allow the gateway in the main server's `pg_hba.conf`.
-2. Run `deploy/install.sh gateway`.
-3. Set the port names in `deploy/nftables-gateway.conf`, load it, test, then save
-   it as `/etc/nftables.conf`.
-4. Turn IPv6 off on this Wi-Fi network. IPv6 traffic is not counted.
-
-If this machine stops, Wi-Fi internet stops. Keep a plan to route around it.
-It works by site name: it cannot see inside a VPN, and shared services (for
-example one company's many apps) can look alike. Tell users in writing that site
-names, time and data are recorded.
-
 ## Daily work
 
-- **Upgrade:** `git pull`, then the same `install.sh` command again. A read-only
+- **Upgrade:** `git pull`, then the same `install.sh` command again. If the
+  database has to change, a checked backup is made first. A read-only
   deploy key (GitHub: repository Settings, Deploy keys) lets the server pull while
   the repository stays private.
 - **Backups:** made every night, encrypted, and proven by restoring into a test

@@ -3,9 +3,8 @@ import { get, post, setSignedOut, type Me } from "./api";
 import { Users, UserForm } from "./pages/Users";
 import { Gate } from "./pages/Gate";
 import { Help, NoteForm } from "./pages/Help";
-import { Limits, Overview, Sessions } from "./pages/Live";
+import { Overview, Sessions } from "./pages/Live";
 import { Mine } from "./pages/Mine";
-import { Sites } from "./pages/Sites";
 import { Alerts, Audit, Reports, StaffPage, System } from "./pages/System";
 import { VoucherForm, Vouchers } from "./pages/Vouchers";
 import { Icon, Load, Provider, useData, useShell, when } from "./ui";
@@ -18,7 +17,6 @@ export const Logo = () => (
 const PAGES: [string, string, string, () => React.ReactNode][] = [
   ["overview", "Overview", "usage.view", () => <Overview />], ["users", "Users", "users.view", () => <Users />],
   ["sessions", "Live sessions", "sessions.view", () => <Sessions />],
-  ["limits", "Data and speed", "usage.view", () => <Limits />], ["sites", "Site control", "sites.view", () => <Sites />],
   ["vouchers", "Guest vouchers", "vouchers.view", () => <Vouchers />], ["reports", "Reports", "reports.export", () => <Reports />],
   ["alerts", "Alerts", "alerts.view", () => <Alerts />], ["audit", "Audit log", "audit.view", () => <Audit />],
   ["help", "Help desk", "help.view", () => <Help />], ["system", "System health", "system.view", () => <System />], ["staff", "Panel accounts", "staff.manage", () => <StaffPage />],

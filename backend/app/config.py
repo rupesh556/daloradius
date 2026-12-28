@@ -49,13 +49,6 @@ class Settings(BaseSettings):
     smtp_from: str = ""
     alert_email_to: str = ""
 
-    site_mode: str = "gateway"  # or "dns": answer name lookups only, while the traffic itself goes elsewhere
-    dns_listen: str = "0.0.0.0"
-    dns_port: int = 53
-    dns_upstream: str = "1.1.1.1"
-    # A minute counts as active only above this many bytes.
-    active_minute_bytes: int = 20000
-
     @field_validator("data_key")
     @classmethod
     def _key(cls, v: str) -> str:

@@ -45,11 +45,8 @@ def home(u: User = Depends(wifi_user), db: Session = Depends(get_db)):
     logins = db.scalars(select(LoginEvent).where(LoginEvent.user_id == u.id).order_by(LoginEvent.id.desc()).limit(10))
     return {"full_name": u.full_name, "username": u.username, "status": policy.state(u),
             "expires_on": local_day(u.expires_at) if u.expires_at else None,
-            "plan": u.plan.name if u.plan else "No limit", "device_limit": u.device_limit,
+            "device_limit": u.device_limit,
             "devices": [{"mac": d.mac, "label": d.label, "blocked": d.blocked} for d in u.devices],
-            "quota": {"limit": u.quota_mb * 1_000_000, "used": policy.quota_used(db, u), "period": u.quota_period}
-            if u.quota_mb else None,
-            "blocked_sites": policy.blocked_sites(db, u.id),
             "history": [{"day": d, "down": per.get(d, (0, 0))[0], "up": per.get(d, (0, 0))[1]} for d in days],
             "sessions": [{"started_at": s.started_at, "ended_at": s.ended_at, "bytes": s.up_bytes + s.down_bytes,
                           "ap": s.ap} for s in ses],

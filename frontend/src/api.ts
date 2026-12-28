@@ -46,21 +46,17 @@ export async function download(path: string): Promise<void> {
 export interface Device { id: number; mac: string; label: string; blocked: boolean; private_mac: boolean; last_seen_at: string | null }
 export interface User {
   id: number; username: string; full_name: string; team: string; department: string; description: string;
-  status: "active" | "blocked" | "expired"; plan_id: number | null; plan: string; quota_mb: number; quota_period: string;
-  quota_action: string; device_limit: number; starts_on: string | null; expires_on: string | null; used_today: number;
+  status: "active" | "blocked" | "expired"; device_limit: number; starts_on: string | null; expires_on: string | null; used_today: number;
   online: boolean; devices: Device[]; warning?: string;
 }
 export interface UserDetail extends User {
-  history: { day: string; bytes: number }[]; quota_used: number; blocked_sites: string[];
+  history: { day: string; bytes: number }[];
   logins: { at: string; ok: boolean; reason: string; mac: string }[];
 }
-export interface Plan { id: number; name: string; down_kbps: number; up_kbps: number; aruba_role: string; users: number }
 export interface Session {
   id: number; user_id: number; username: string; full_name: string; guest: boolean; mac: string; ip: string; ap: string;
-  started_at: string; updated_at: string; stale: boolean; used_today: number; app: { site: string; name: string; minutes: number } | null;
+  started_at: string; updated_at: string; stale: boolean; used_today: number;
 }
-export interface Site { site: string; name: string; blocked: boolean; bytes: number; minutes: number; last_seen_at: string | null; active_now: boolean }
-export interface SiteReport { sizes: boolean; id: number; full_name: string; collecting: boolean; total_bytes: number; other_bytes: number; minutes: number; used: Site[]; not_used: Site[] }
 export interface Voucher {
   id: number; username: string; password: string | null; status: string; valid_minutes: number; guest_name: string;
   sponsor: string; expires_at: string | null; macs: string[]; device_limit: number;

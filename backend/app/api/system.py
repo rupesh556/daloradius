@@ -16,10 +16,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from .. import backup, policy
-from ..catalog import name_of
 from ..config import settings
 from ..deps import ROLES, Actor, need
-from ..models import (Alert, AuditLog, Backup, LoginEvent, Nas, ServiceStatus, SiteUsage, UsageDaily, User,
+from ..models import (Alert, AuditLog, Backup, LoginEvent, Nas, ServiceStatus, UsageDaily, User,
                       WifiSession)
 from ..security import encrypt
 from ..util import day_start, local_day, utcnow
@@ -71,9 +70,9 @@ def _mb(b) -> float:
 def _users(db, a, b):
     rows = db.scalars(select(User).where(User.kind == "user", User.deleted_at.is_(None))
                       .order_by(User.full_name).options(selectinload(User.devices)))
-    return ["Full name", "Username", "Team", "Department", "Status", "MAC addresses", "Speed plan", "Expiry"], [
+    return ["Full name", "Username", "Team", "Department", "Status", "MAC addresses", "Expiry"], [
         [u.full_name, u.username, u.team, u.department, policy.state(u).title(), ", ".join(d.mac for d in u.devices),
-         u.plan.name if u.plan else "No limit", _t(u.expires_at)[:10]] for u in rows]
+         _t(u.expires_at)[:10]] for u in rows]
 
 
 def _usage(db, a, b, device=False):
@@ -112,15 +111,6 @@ def _audit(db, a, b):
         [_t(e.at), e.actor, e.role, e.action, e.target, "Done" if e.ok else "Failed", e.ip] for e in rows]
 
 
-def _sites(db, a, b):
-    rows = db.execute(select(User.full_name, User.username, SiteUsage.site, func.sum(SiteUsage.active_minutes),
-                             func.sum(SiteUsage.bytes)).join(User, User.id == SiteUsage.user_id)
-                      .where(SiteUsage.day.between(a, b)).group_by(User.full_name, User.username, SiteUsage.site)
-                      .order_by(User.full_name, func.sum(SiteUsage.active_minutes).desc()).limit(MAX_ROWS))
-    return ["Full name", "Username", "App or site", "Active minutes (estimate)", "MB"], [
-        [n, u, name_of(s), int(m), _mb(x) if x else ""] for n, u, s, m, x in rows]  # no size when only lookups are seen
-
-
 def _summary(db, a, b):
     """One line for each user, with everything about them in these days."""
     use = {r[0]: r[1:] for r in db.execute(
@@ -129,26 +119,22 @@ def _summary(db, a, b):
     tries = {(u, ok): n for u, ok, n in db.execute(
         select(LoginEvent.user_id, LoginEvent.ok, func.count()).where(_between(LoginEvent.at, a, b))
         .group_by(LoginEvent.user_id, LoginEvent.ok))}
-    minutes = func.sum(SiteUsage.active_minutes)
-    top = {u: f"{name_of(site)} ({int(m)} min)" for u, site, m in db.execute(
-        select(SiteUsage.user_id, SiteUsage.site, minutes).where(SiteUsage.day.between(a, b))
-        .group_by(SiteUsage.user_id, SiteUsage.site).order_by(SiteUsage.user_id, minutes, SiteUsage.site))}
     rows = []
     for u in db.scalars(select(User).where(User.kind == "user", User.deleted_at.is_(None))
                         .order_by(User.full_name).options(selectinload(User.devices))):
         down, up = use.get(u.id, (0, 0))
         rows.append([u.full_name, u.username, u.team, u.department, policy.state(u).title(),
-                     ", ".join(d.mac for d in u.devices), u.plan.name if u.plan else "No limit",
+                     ", ".join(d.mac for d in u.devices),
                      _mb(down), _mb(up), _mb(down + up), tries.get((u.id, True), 0), tries.get((u.id, False), 0),
-                     top.get(u.id, ""), _t(max((d.last_seen_at for d in u.devices if d.last_seen_at), default=None)),
+                     _t(max((d.last_seen_at for d in u.devices if d.last_seen_at), default=None)),
                      _t(u.expires_at)[:10]])
-    return ["Full name", "Username", "Team", "Department", "Status", "MAC addresses", "Speed plan", "Download MB",
-            "Upload MB", "Total MB", "Logins", "Refused", "Most used site", "Last seen", "Expiry"], rows
+    return ["Full name", "Username", "Team", "Department", "Status", "MAC addresses", "Download MB",
+            "Upload MB", "Total MB", "Logins", "Refused", "Last seen", "Expiry"], rows
 
 
 REPORTS = {"users": ("Users and status", _users), "usage": ("Data by user", _usage),
            "devices": ("Data by device", lambda d, a, b: _usage(d, a, b, True)), "logins": ("Login history", _logins),
-           "guests": ("Guest vouchers", _guests), "sites": ("Apps and sites by user", _sites),
+           "guests": ("Guest vouchers", _guests),
            "audit": ("Admin activity", _audit)}
 
 

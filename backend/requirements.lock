@@ -8,7 +8,6 @@ cffi==2.1.1
 click==8.5.1
 cryptography==51.0.1
 defusedxml==0.7.1
-dnslib==0.9.26
 et_xmlfile==2.0.0
 fastapi==0.168.5
 fonttools==4.69.1

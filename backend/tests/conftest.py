@@ -45,7 +45,7 @@ def clean(schema):
     with engine().begin() as c:
         c.execute(text("ALTER TABLE audit_log DISABLE TRIGGER audit_log_keep"))
         names = c.execute(text("select string_agg(quote_ident(tablename), ',') from pg_tables where "
-                               "schemaname='public' and tablename not in ('alembic_version', 'plans')")).scalar()
+                               "schemaname='public' and tablename <> 'alembic_version'")).scalar()
         c.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))
         c.execute(text("ALTER TABLE audit_log ENABLE TRIGGER audit_log_keep"))
 

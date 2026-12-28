@@ -117,7 +117,6 @@ class Answer:
     username: str = ""
     nt_hash: bytes = b""
     seconds: int = 0
-    role: str = ""
 
 
 def look_up(username: str, mac: str) -> Answer:
@@ -129,8 +128,7 @@ def look_up(username: str, mac: str) -> Answer:
         u, limit = d.user, settings().reauth_hours * 3600
         if u.expires_at:
             limit = max(1, min(limit, int((u.expires_at - utcnow()).total_seconds())))
-        return Answer("", u.username, bytes.fromhex(nt_hash(decrypt(u.password_enc, "wifi"))), limit,
-                      u.plan.aruba_role if u.plan else "")
+        return Answer("", u.username, bytes.fromhex(nt_hash(decrypt(u.password_enc, "wifi"))), limit)
     return _read(run)
 
 

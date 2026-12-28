@@ -10,16 +10,6 @@ from .db import Base
 TS = DateTime(timezone=True)
 
 
-class Plan(Base):
-    """A speed plan. Aruba enforces it through the role with the same name."""
-    __tablename__ = "plans"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    name: Mapped[str] = mapped_column(String(60), unique=True)
-    down_kbps: Mapped[int] = mapped_column(Integer, default=0)  # 0 = no limit
-    up_kbps: Mapped[int] = mapped_column(Integer, default=0)
-    aruba_role: Mapped[str] = mapped_column(String(60), default="")
-
-
 class User(Base):
     __tablename__ = "users"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -31,18 +21,11 @@ class User(Base):
     description: Mapped[str] = mapped_column(String(300), default="")
     status: Mapped[str] = mapped_column(String(10), default="active", index=True)  # active, blocked
     password_enc: Mapped[bytes] = mapped_column(LargeBinary)
-    plan_id: Mapped[int | None] = mapped_column(ForeignKey("plans.id"))
-    quota_mb: Mapped[int] = mapped_column(Integer, default=0)  # 0 = no limit
-    quota_period: Mapped[str] = mapped_column(String(6), default="day")  # day, week, month, total
-    quota_action: Mapped[str] = mapped_column(String(6), default="block")  # block, notify
-    quota_credit: Mapped[int] = mapped_column(BigInteger, default=0)  # bytes forgiven in one period
-    quota_credit_from: Mapped[date | None] = mapped_column(Date)
     device_limit: Mapped[int] = mapped_column(Integer, default=1)
     starts_at: Mapped[datetime | None] = mapped_column(TS)
     expires_at: Mapped[datetime | None] = mapped_column(TS)
     created_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
     deleted_at: Mapped[datetime | None] = mapped_column(TS)
-    plan: Mapped[Plan | None] = relationship(lazy="joined")
     devices: Mapped[list["Device"]] = relationship(back_populates="user", order_by="Device.id")
     voucher: Mapped["Voucher | None"] = relationship(back_populates="user", uselist=False)
 
@@ -113,24 +96,6 @@ class LoginEvent(Base):
     nas_ip: Mapped[str] = mapped_column(String(45), default="")
     ok: Mapped[bool] = mapped_column(Boolean)
     reason: Mapped[str] = mapped_column(String(60), default="")
-
-
-class SiteBlock(Base):
-    __tablename__ = "site_blocks"
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
-    site: Mapped[str] = mapped_column(String(253), primary_key=True)
-    created_at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
-
-
-class SiteUsage(Base):
-    __tablename__ = "site_usage"
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
-    day: Mapped[date] = mapped_column(Date, primary_key=True, index=True)
-    site: Mapped[str] = mapped_column(String(253), primary_key=True)
-    bytes: Mapped[int] = mapped_column(BigInteger, default=0)
-    active_minutes: Mapped[int] = mapped_column(Integer, default=0)
-    last_minute: Mapped[datetime | None] = mapped_column(TS)  # last minute counted as active
-    last_seen_at: Mapped[datetime | None] = mapped_column(TS)
 
 
 class Staff(Base):
