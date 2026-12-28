@@ -126,6 +126,11 @@ during that time.
   ```
 - **Admin lost the phone and recovery codes:** `app.cli reset-2fa USERNAME`, run
   like `create-admin` above.
+- **Renew the Wi-Fi certificate:** it lasts a little over two years, and the panel
+  warns 60 days before. Phones that have the installed certificate need no change.
+  ```bash
+  sudo /opt/wifi-manager/deploy/make-certs.sh /etc/wifi-manager/radius wifi.office.local renew && sudo systemctl restart wifi-radius
+  ```
 - **Logs:** `journalctl -u wifi-panel -u wifi-worker -u wifi-radius`
 
 ## New server after a crash

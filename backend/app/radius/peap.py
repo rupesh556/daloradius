@@ -202,6 +202,6 @@ class Login:
         if self.good:
             text = f"{proof} M=OK"
         else:
-            self.refused(self.username, "")
+            self.refused(self.username, self.account.reason)
             text = f"E=691 R=0 C={os.urandom(16).hex().upper()} V=3 M=Login refused"
         return self._say(struct.pack("!BBBH", MSCHAPV2, 3 if self.good else 4, ms_id, 4 + len(text)) + text.encode())

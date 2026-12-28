@@ -169,6 +169,13 @@ async def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
     s, loop, server = settings(), asyncio.get_running_loop(), Server()
     ports = []
+
+    async def refresh():
+        try:
+            await asyncio.to_thread(server.refresh)
+        except Exception as e:
+            logger.warning("Access point list not refreshed: %s", type(e).__name__)  # keep using the last one
+    await refresh()  # before the ports open, or the first requests would look like strangers
     # Separate workers, so a rush of usage reports cannot hold up logins.
     for port, accounting in ((s.radius_auth_port, False), (s.radius_acct_port, True)):
         pool = ThreadPoolExecutor(12 if not accounting else 6)
@@ -177,12 +184,9 @@ async def main() -> None:
     threading.Thread(target=decide.replay_loop, args=(threading.Event(),), daemon=True).start()
     logger.info("RADIUS server is running")
     while ports:
-        try:
-            await asyncio.to_thread(server.refresh)
-        except Exception as e:
-            logger.warning("Access point list not refreshed: %s", type(e).__name__)  # keep using the last one
         server.tidy()
         await asyncio.sleep(5)
+        await refresh()
 
 
 if __name__ == "__main__":

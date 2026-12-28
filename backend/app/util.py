@@ -1,7 +1,19 @@
 import re
 from datetime import date, datetime, time, timedelta, timezone
+from typing import Annotated
+
+from pydantic import Field
 
 from .config import settings
+
+
+# A year typed wrong, such as 0001, must never be saved: the database could not give it back.
+Day = Annotated[date, Field(ge=date(2000, 1, 1), le=date(2099, 12, 31))]
+
+
+def printable(v: str) -> str:
+    """Without control characters, which Excel files cannot hold. Line breaks stay."""
+    return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", v)
 
 
 def utcnow() -> datetime:

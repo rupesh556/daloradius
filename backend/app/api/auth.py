@@ -76,6 +76,7 @@ def confirm(actor: Actor, password: str, code: str) -> None:
     """Ask for password and 2FA again before a dangerous step."""
     s, db = actor.staff, actor.db
     keys = lock_keys("staff", s.username, actor.ip)
+    db.refresh(s, with_for_update=True)  # one at a time, so a code really works only once
     throttle_check(db, *(k for k, _ in keys))
     step = check_totp(decrypt(s.totp_enc, "totp"), code, s.totp_last_step) if s.totp_enc else None
     if not check_password(s.password_hash, password) or not step:
@@ -83,6 +84,7 @@ def confirm(actor: Actor, password: str, code: str) -> None:
         db.commit()
         raise HTTPException(403, "Password or 2FA code is wrong")
     s.totp_last_step = step
+    db.commit()
 
 
 @router.post("/login")
@@ -117,6 +119,7 @@ def totp_start(actor: Actor = Depends(staff_partial)):
 def totp(b: Code, response: Response, actor: Actor = Depends(staff_partial), ws: WebSession = Depends(web_session)):
     s, db = actor.staff, actor.db
     key = f"totp:{s.username}"
+    db.refresh(s, with_for_update=True)  # one at a time, so a code really works only once
     throttle_check(db, key)
     if not s.totp_enc:
         raise HTTPException(409, "Set up 2FA first")

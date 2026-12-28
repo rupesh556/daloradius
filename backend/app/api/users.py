@@ -1,5 +1,5 @@
 import io
-from datetime import date, timedelta
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile
 from openpyxl import Workbook, load_workbook
@@ -14,7 +14,7 @@ from .. import policy, sessions
 from ..deps import ROLES, Actor, need
 from ..models import Device, LoginEvent, UsageDaily, User, WebSession, WifiSession
 from ..security import decrypt, encrypt
-from ..util import day_end, day_start, local_day, norm_mac, private_mac, utcnow
+from ..util import Day, day_end, day_start, local_day, norm_mac, printable, private_mac, utcnow
 
 router = APIRouter(tags=["users"])
 USERNAME = r"^[a-z0-9._-]{3,32}$"
@@ -30,13 +30,13 @@ class UserIn(BaseModel):
     mac: str | None = None
     device_label: str = Field("", max_length=80)
     device_limit: int = Field(1, ge=1, le=10)
-    starts_on: date | None = None
-    expires_on: date | None = None
+    starts_on: Day | None = None
+    expires_on: Day | None = None
 
     @field_validator("full_name", "team", "department", "description", mode="before")
     @classmethod
     def strip(cls, v):
-        return v.strip() if isinstance(v, str) else v
+        return printable(v).strip() if isinstance(v, str) else v
 
     @field_validator("username", mode="before")
     @classmethod
@@ -238,7 +238,7 @@ def user_password(uid: int, response: Response, actor: Actor = Depends(need("use
 
 class StatusIn(BaseModel):
     status: str = Field(pattern="^(active|blocked)$")
-    expires_on: date | None = None
+    expires_on: Day | None = None
 
 
 @router.post("/users/{uid}/status")
@@ -406,7 +406,7 @@ def export(passwords: bool = False, actor: Actor = Depends(need("reports.export"
         if passwords:
             line["Password"] = decrypt(u.password_enc, "wifi")
         for i, c in enumerate(head, 1):
-            cell = ws.cell(n, i, line[c])
+            cell = ws.cell(n, i, printable(line[c]) if isinstance(line[c], str) else line[c])
             if isinstance(line[c], str):  # plain text, so a value starting with = never runs as a formula
                 cell.data_type, cell.number_format = "s", "@"
     out = io.BytesIO()
@@ -437,9 +437,11 @@ def user_import(file: UploadFile, commit: bool = False, actor: Actor = Depends(n
         raise HTTPException(413, "The file is larger than 5 MB")
     try:
         ws = load_workbook(io.BytesIO(data), read_only=True, data_only=True).active
-        rows = list(ws.iter_rows(values_only=True, max_row=5001, max_col=len(COLUMNS)))
+        rows = list(ws.iter_rows(values_only=True, max_row=5002, max_col=len(COLUMNS)))
     except Exception:  # openpyxl raises many kinds for a broken file
         raise HTTPException(422, "This is not an Excel (.xlsx) file") from None
+    if len(rows) > 5001:
+        raise HTTPException(422, "The file has more than 5000 users. Split it into smaller files.")
     if not rows or [_text(c).lower() for c in rows[0]] != [c.lower() for c in COLUMNS]:
         raise HTTPException(422, "The first row does not match the template. Download the template and use it.")
     seen: dict[str, dict[str, int]] = {"username": {}, "mac": {}}

@@ -18,6 +18,7 @@ OTHER_MAC = "MAC belongs to another user"
 MAC_BLOCKED = "Device blocked"
 DEVICE_LIMIT = "Device limit reached"
 WRONG_PASSWORD = "Wrong password"
+TOO_MANY = "Too many wrong passwords, wait 10 minutes"
 
 
 @dataclass

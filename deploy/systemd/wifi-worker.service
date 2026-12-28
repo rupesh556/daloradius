@@ -1,5 +1,5 @@
 [Unit]
-Description=Wi-Fi Manager limits, alerts and backups
+Description=Wi-Fi Manager alerts and backups
 After=network-online.target postgresql.service
 Wants=network-online.target
 

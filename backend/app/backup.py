@@ -90,6 +90,8 @@ def run() -> bool:
             old.unlink()
     except Exception as e:
         row.detail = str(e)[:300]
+        if not row.ok:
+            path.unlink(missing_ok=True)  # half a file must not push out a good backup
     with Session(engine()) as db:
         db.add(row)
         if not row.verified:

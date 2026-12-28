@@ -140,5 +140,5 @@ def overview(actor: Actor = Depends(need("usage.view"))):
             "days": [{"day": d, "bytes": int(per.get(d, 0))} for d in (since + timedelta(days=i) for i in range(7))],
             "top": [{"id": u.id, "full_name": u.full_name, "bytes": int(b)} for u, b in top],
             "refused": [{"username": f.username, "reason": f.reason, "at": f.at} for f in fails],
-            "services": [{"name": x.name, "status": x.status} for x in
+            "services": [{"name": x.name, "status": x.shown} for x in
                          db.scalars(select(ServiceStatus).order_by(ServiceStatus.name))]}

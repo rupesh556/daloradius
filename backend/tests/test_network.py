@@ -105,6 +105,24 @@ def test_voucher_binds_first_phone(db, make):
     assert timedelta(minutes=118) < left <= timedelta(minutes=120)
 
 
+def test_first_voucher_login_ends_with_the_voucher(db, make):
+    u = make("guest-abcde", None, kind="guest")
+    db.add(Voucher(user_id=u.id, valid_minutes=60))
+    db.commit()
+    assert decide.look_up("guest-abcde", MAC1).seconds == 3600
+
+
+def test_password_guessing_is_stopped(db, make):
+    make()
+    for _ in range(decide.MOST_WRONG):
+        assert ask("rahul.sharma", MAC1)
+        decide.refuse("rahul.sharma", MAC1, "")
+    assert decide.look_up("rahul.sharma", MAC1).reason == policy.TOO_MANY
+    db.query(LoginEvent).update({"at": utcnow() - timedelta(minutes=11)})
+    db.commit()
+    assert ask("rahul.sharma", MAC1)
+
+
 # ---- Usage ----
 
 def test_accounting_counts_once(db, make):

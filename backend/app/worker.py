@@ -2,10 +2,13 @@
 import logging
 import smtplib
 import socket
+import ssl
 import time
 from datetime import timedelta
 from email.message import EmailMessage
+from pathlib import Path
 
+from cryptography import x509
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
@@ -70,23 +73,44 @@ def _set(db: Session, name: str, status: str, detail: str = "") -> None:
     db.add(s)
 
 
+def certificate(db: Session) -> str | None:
+    """When it ends, no phone can connect, so warn long before."""
+    try:
+        end = x509.load_pem_x509_certificate(Path(settings().radius_cert).read_bytes()).not_valid_after_utc
+    except (OSError, ValueError):
+        return None
+    left, name = (end - utcnow()).days, "Wi-Fi certificate"
+    if left < 60:
+        alert(db, "critical" if left < 14 else "warning", f"cert:{end:%Y%m%d}:{left < 14}",
+              f"The Wi-Fi certificate ends on {end:%d %b %Y}. After that no phone can connect. "
+              "See Renew the Wi-Fi certificate in deploy/README.md.", 24 * 7)
+    _set(db, name, "healthy" if left >= 60 else "degraded" if left >= 0 else "down", f"Valid until {end:%d %b %Y}")
+    return name
+
+
 def health(db: Session, radius: list[tuple[str, str, int, str]] = ()) -> None:
     db.execute(text("select 1"))
+    names = {"Database", "Backup", "Background worker", certificate(db)} | {r[0] for r in radius}
     _set(db, "Database", "healthy", "Users, MACs and usage")
     for name, host, port, secret in radius:
         ok = radius_ping(host, port, secret)
+        if not ok:  # it may only be starting
+            time.sleep(5)
+            ok = radius_ping(host, port, secret)
         _set(db, name, "healthy" if ok else "down", "Answers login requests" if ok else "Does not answer")
     now = utcnow()
     for n in db.scalars(select(Nas)):
         # Silence at night is normal when nobody is online, so quiet is "degraded", not "down".
         fresh = n.last_seen_at and n.last_seen_at > now - timedelta(minutes=20)
-        _set(db, f"Aruba: {n.name}", "healthy" if fresh else "degraded",
+        names.add(f"Aruba: {n.name}"[:80])
+        _set(db, f"Aruba: {n.name}"[:80], "healthy" if fresh else "degraded",
              "Sending session reports" if fresh else "No session reports in the last 20 minutes")
     b = db.scalar(select(Backup).order_by(Backup.id.desc()).limit(1))
     good = b and b.verified and b.at > now - timedelta(hours=26)
     _set(db, "Backup", "healthy" if good else "degraded", "Last backup restored and checked" if good else
          (b.detail if b else "No backup yet"))
     _set(db, "Background worker", "healthy", "Expiry, alerts and backups")
+    db.execute(delete(ServiceStatus).where(ServiceStatus.name.not_in(names - {None})))  # an access point was removed
     db.commit()
 
 
@@ -124,7 +148,7 @@ def email(db: Session) -> None:
     m["Subject"], m["From"], m["To"] = f"Wi-Fi Manager: {len(rows)} alert(s)", s.smtp_from or s.smtp_user, s.alert_email_to
     m.set_content("\n".join(f"[{a.severity}] {a.message}" for a in rows))
     with smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=20) as c:
-        c.starttls()
+        c.starttls(context=ssl.create_default_context())  # checks who the mail server is
         if s.smtp_user:
             c.login(s.smtp_user, s.smtp_password)
         c.send_message(m)
@@ -138,6 +162,7 @@ def clean(db: Session) -> None:
     db.execute(delete(LoginEvent).where(LoginEvent.at < now - timedelta(days=settings().usage_keep_days)))
     db.execute(delete(WifiSession).where(WifiSession.ended_at < now - timedelta(days=settings().usage_keep_days)))
     db.execute(delete(UsageDaily).where(UsageDaily.day < local_day() - timedelta(days=800)))
+    db.execute(delete(Alert).where(Alert.at < now - timedelta(days=settings().usage_keep_days)))
     db.execute(delete(WebSession).where(WebSession.expires_at < now))
     db.execute(delete(Throttle).where(Throttle.first_at < now - timedelta(days=1)))
     db.commit()
@@ -146,7 +171,7 @@ def clean(db: Session) -> None:
 def due_backup(db: Session) -> bool:
     now = utcnow().astimezone(settings().tz)
     last = db.scalar(select(func.max(Backup.at)))
-    return (bool(settings().backup_passphrase) and now.hour == settings().backup_hour
+    return (bool(settings().backup_passphrase) and now.hour >= settings().backup_hour  # later too, if the server was off then
             and (not last or last.astimezone(settings().tz).date() < now.date()))
 
 

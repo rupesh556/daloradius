@@ -4,7 +4,7 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
-from sqlalchemy.exc import DataError, OperationalError
+from sqlalchemy.exc import DataError, IntegrityError, OperationalError
 
 from .api import auth, help, me, network, system, users
 from .db import engine
@@ -19,7 +19,8 @@ app.include_router(v1)
 FRIENDLY = {"username": "Use 3 to 32 letters, numbers, dots or dashes.", "full_name": "Enter the full name.",
             "department": "Enter the department.", "password": "Use at least 8 characters.",
             "new": "The password is too short.", "new_password": "Use at least 12 characters.",
-            "secret": "Use 16 to 64 letters and numbers.", "expires_on": "Enter a date.",
+            "secret": "Use 16 to 64 letters and numbers.", "expires_on": "Enter a date from 2000 to 2099.",
+            "starts_on": "Enter a date from 2000 to 2099.",
             "title": "Enter a title, up to 120 characters.", "body": "Write what to do."}
 
 
@@ -81,8 +82,14 @@ async def no_db(_: Request, e: OperationalError):
     return JSONResponse({"detail": "The database is not reachable. Try again in a minute."}, 503)
 
 
+@app.exception_handler(IntegrityError)
+async def same_moment(_: Request, e: IntegrityError):
+    return JSONResponse({"detail": "Someone else just changed the same thing. Reload and try again."}, 409)
+
+
 @app.exception_handler(DataError)
-async def bad_text(_: Request, e: DataError):
+@app.exception_handler(UnicodeError)
+async def bad_text(_: Request, e: Exception):
     return JSONResponse({"detail": "The request holds characters that cannot be saved."}, 422)
 
 

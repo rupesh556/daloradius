@@ -372,3 +372,76 @@ def test_large_requests_are_refused_before_sign_in():
     assert c.post(f"{V}/auth/login", content=(b"0" * 9_000 for _ in range(9))).status_code == 413
     assert c.post(f"{V}/users-import", files={"file": b"0" * 1_000_000}).status_code == 401
     assert c.post(f"{V}/users-import", files={"file": b"0" * 6_100_000}).status_code == 413
+
+
+# ---- Found in the check of 2026-12-28 ----
+
+def test_control_characters_do_not_break_excel(db, admin, make):
+    from app.radius import decide
+    make().full_name = "Ra\x02hul"
+    db.commit()
+    decide.refuse("bad\x01name", MAC1, "")  # anyone near the Wi-Fi can send this
+    for p in ("reports/logins?fmt=xlsx", "reports/master?fmt=xlsx", "reports/master?fmt=pdf", "users-export"):
+        assert admin.get(f"{V}/{p}").status_code == 200, p
+    assert admin.post(f"{V}/users", json=user_json(full_name="Fa\x01tima")).json()["full_name"] == "Fatima"
+
+
+def test_impossible_dates_are_refused(admin):
+    for d in ({"starts_on": "0001-01-01"}, {"expires_on": "9999-12-31"}):
+        assert "2000 to 2099" in str(admin.post(f"{V}/users", json=user_json(**d)).json()["detail"])
+    assert admin.get(f"{V}/reports/logins", params={"start": "0001-01-01"}).status_code == 422
+    assert admin.get(f"{V}/users").json()["total"] == 0
+
+
+def test_2fa_code_works_once_even_at_the_same_moment(admin):
+    import threading
+    cs = [TestClient(app, headers=HDR) for _ in range(4)]
+    for c in cs:
+        c.post(f"{V}/auth/login", json={"username": "admin", "password": PW})
+    code, out, b = pyotp.TOTP(admin.secret).at(time.time() + 30), [], threading.Barrier(4)
+
+    def go(c):
+        b.wait()
+        out.append(c.post(f"{V}/auth/totp", json={"code": code}).status_code)
+    ts = [threading.Thread(target=go, args=(c,)) for c in cs]
+    [t.start() for t in ts], [t.join() for t in ts]
+    assert sorted(out) == [200, 401, 401, 401]
+
+
+def test_old_health_is_not_shown_as_healthy(db, admin):
+    from app import worker
+    from app.models import ServiceStatus
+    nid = admin.post(f"{V}/nas", json={"name": "Old", "ip": "10.1.1.1", "secret": "0123456789abcdef"}).json()["id"]
+    worker.health(db)
+    admin.delete(f"{V}/nas/{nid}")
+    worker.health(db)
+    names = lambda: {s["name"]: s["status"] for s in admin.get(f"{V}/overview").json()["services"]}
+    assert "Aruba: Old" not in names() and names()["Database"] == "healthy"
+    db.query(ServiceStatus).update({"checked_at": utcnow() - timedelta(hours=1)})
+    db.commit()
+    assert set(names().values()) == {"unknown"}
+
+
+def test_failed_backup_leaves_no_half_file(db, monkeypatch, tmp_path):
+    monkeypatch.setattr(settings(), "backup_dir", str(tmp_path))
+    monkeypatch.setattr(backup, "dump", lambda p: (p.write_bytes(b"half"), 1 / 0))
+    assert backup.run() is False and not list(tmp_path.iterdir())
+
+
+def test_certificate_warning_and_renewal(db, tmp_path, monkeypatch):
+    from app import worker
+    from app.models import Alert, ServiceStatus
+    monkeypatch.setattr(settings(), "radius_cert", str(tmp_path / "wifi-server.pem"))
+    make = lambda *a: subprocess.run([Path(__file__).parents[2] / "deploy/make-certs.sh", tmp_path, "wifi.office.local", *a],
+                                     check=True)
+    make()
+    old, ca = (tmp_path / "wifi-server.pem").read_bytes(), (tmp_path / "wifi-ca.pem").read_bytes()
+    worker.health(db)
+    assert db.get(ServiceStatus, "Wi-Fi certificate").status == "healthy"
+    now = utcnow()
+    monkeypatch.setattr(worker, "utcnow", lambda: now + timedelta(days=790))
+    worker.health(db)
+    assert "no phone can connect" in db.scalar(select(Alert.message).where(Alert.key.like("cert:%")))
+    make("renew")
+    assert (tmp_path / "wifi-ca.pem").read_bytes() == ca and (tmp_path / "wifi-server.pem").read_bytes() != old
+    subprocess.run(["openssl", "verify", "-CAfile", tmp_path / "wifi-ca.pem", tmp_path / "wifi-server.pem"], check=True)

@@ -2,7 +2,7 @@
 import csv
 import io
 import ipaddress
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
@@ -21,7 +21,7 @@ from ..deps import ROLES, Actor, need
 from ..models import (Alert, AuditLog, Backup, LoginEvent, Nas, ServiceStatus, UsageDaily, User,
                       WifiSession)
 from ..security import encrypt
-from ..util import day_start, local_day, utcnow
+from ..util import Day, day_start, local_day, printable, utcnow
 
 router = APIRouter()
 MAX_ROWS = 100_000
@@ -150,7 +150,10 @@ def _bold(ws, v):
 
 def _safe(v):
     """A cell that starts like a formula would run in Excel, so make it plain text."""
-    return "'" + v if isinstance(v, str) and v[:1] in "=+-@\t\r" and v[:1] else v
+    if not isinstance(v, str):
+        return v
+    v = printable(v)
+    return "'" + v if v[:1] and v[:1] in "=+-@\t\r" else v
 
 
 def _pdf(title: str, sub: str, parts: list) -> bytes:
@@ -198,8 +201,8 @@ def _pdf(title: str, sub: str, parts: list) -> bytes:
 
 
 @router.get("/reports/{name}", tags=["reports"])
-def report(name: str, fmt: str = Query("csv", pattern="^(csv|xlsx|pdf)$"), start: date | None = None,
-           end: date | None = None, actor: Actor = Depends(need("reports.export"))):
+def report(name: str, fmt: str = Query("csv", pattern="^(csv|xlsx|pdf)$"), start: Day | None = None,
+           end: Day | None = None, actor: Actor = Depends(need("reports.export"))):
     if name != "master" and name not in REPORTS:
         raise HTTPException(404, "Report not found")
     if name == "audit" and "audit.view" not in ROLES[actor.staff.role]:
@@ -320,9 +323,8 @@ def nas_delete(nid: int, actor: Actor = Depends(need("settings.manage"))):
 
 @router.get("/system", tags=["system"])
 def system(actor: Actor = Depends(need("system.view"))):
-    now = utcnow()
     sv = [{"name": s.name, "detail": s.detail, "checked_at": s.checked_at,
-           "status": s.status if s.checked_at > now - timedelta(minutes=5) else "unknown"}
+           "status": s.shown}
           for s in actor.db.scalars(select(ServiceStatus).order_by(ServiceStatus.name))]
     b = actor.db.scalars(select(Backup).order_by(Backup.id.desc()).limit(10))
     return {"services": sv, "timezone": settings().org_timezone, "backup_ready": bool(settings().backup_passphrase),

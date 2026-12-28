@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import (BigInteger, Boolean, Date, DateTime, ForeignKey, Index, Integer,
                         LargeBinary, String, Text, UniqueConstraint, func, text)
@@ -174,6 +174,11 @@ class ServiceStatus(Base):
     status: Mapped[str] = mapped_column(String(10))  # healthy, degraded, down
     detail: Mapped[str] = mapped_column(String(300), default="")
     checked_at: Mapped[datetime] = mapped_column(TS)
+
+    @property
+    def shown(self) -> str:
+        """An old answer proves nothing: if the worker stops, nothing may still look healthy."""
+        return self.status if self.checked_at > datetime.now(timezone.utc) - timedelta(minutes=5) else "unknown"
 
 
 class Backup(Base):

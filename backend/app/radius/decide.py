@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Session
@@ -22,6 +22,7 @@ from ..util import norm_mac, utcnow
 
 logger = logging.getLogger("radius")
 _lock = threading.Lock()
+MOST_WRONG = 20
 
 
 def _spool_file() -> Path:
@@ -126,6 +127,13 @@ def look_up(username: str, mac: str) -> Answer:
         if not d.ok:
             return Answer(d.reason)
         u, limit = d.user, settings().reauth_hours * 3600
+        wrong = select(func.count()).select_from(LoginEvent).where(
+            LoginEvent.username == u.username, LoginEvent.mac == _mac(mac), LoginEvent.reason == policy.WRONG_PASSWORD,
+            LoginEvent.at > utcnow() - timedelta(minutes=10))
+        if db.scalar(wrong) >= MOST_WRONG:  # someone is guessing from a copied MAC address
+            return Answer(policy.TOO_MANY)
+        if u.voucher and not u.voucher.first_used_at:  # its time starts with this login
+            limit = min(limit, u.voucher.valid_minutes * 60)
         if u.expires_at:
             limit = max(1, min(limit, int((u.expires_at - utcnow()).total_seconds())))
         return Answer("", u.username, bytes.fromhex(nt_hash(decrypt(u.password_enc, "wifi"))), limit)
