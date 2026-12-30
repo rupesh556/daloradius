@@ -90,7 +90,8 @@ approvals. "Tested" means on a development machine, not on the office network.
 | 6 | Reports and alerts | Automatic tests. Alerts show in the panel only; alert emails were removed at the owner's request on 2026-12-30 |
 | 8 | Backup, security and load | Backup restored and checked; server rebuilt from a recovery file; 300 logins, 25 at once, in about 6 seconds |
 
-The owner turned off the automatic nightly backup on 2026-12-30.
+On 2026-12-30 the owner turned off the automatic nightly backup, and had backups taken
+out of the panel. `recover.sh save` and upgrades that change the database still make one.
 
 No command to reset a forgotten Admin password (the owner, 2026-12-30): another Admin
 changes it on the Staff page, or `create-admin` on the server makes a new Admin.

@@ -139,9 +139,9 @@ during that time.
   database has to change, a checked backup is made first. A read-only
   deploy key (GitHub: repository Settings, Deploy keys) lets the server pull while
   the repository stays private.
-- **Backups:** none is made automatically (the owner's choice, 2026-12-30). Make one
-  with the button in System health; an upgrade that changes the database and
-  `recover.sh save` also make one. Each is encrypted, and proven by restoring it into
+- **Backups:** none is made automatically (the owner's choice, 2026-12-30). `recover.sh save`
+  makes one, and so does an upgrade that changes the database. The panel does not
+  show them. Each is encrypted, and proven by restoring it into
   a test database. The last 14 are kept in `/var/lib/wifi-manager/backups`.
 - **Go back to an earlier backup on this server:**
   ```bash

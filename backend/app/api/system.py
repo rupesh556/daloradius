@@ -1,11 +1,11 @@
-"""Reports, audit log, alerts, access points, health and backups."""
+"""Reports, audit log, alerts, access points, health."""
 import csv
 import io
 import ipaddress
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fpdf import FPDF
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
@@ -15,10 +15,10 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
-from .. import backup, policy
+from .. import policy
 from ..config import settings
 from ..deps import ROLES, Actor, need
-from ..models import (Alert, AuditLog, Backup, LoginEvent, Nas, ServiceStatus, UsageDaily, User,
+from ..models import (Alert, AuditLog, LoginEvent, Nas, ServiceStatus, UsageDaily, User,
                       WifiSession)
 from ..security import encrypt
 from ..util import Day, day_start, local_day, printable, utcnow
@@ -319,26 +319,14 @@ def nas_delete(nid: int, actor: Actor = Depends(need("settings.manage"))):
     return {"ok": True}
 
 
-# ---- Health and backups ----
+# ---- Health ----
 
 @router.get("/system", tags=["system"])
 def system(actor: Actor = Depends(need("system.view"))):
     sv = [{"name": s.name, "detail": s.detail, "checked_at": s.checked_at,
            "status": s.shown}
           for s in actor.db.scalars(select(ServiceStatus).order_by(ServiceStatus.name))]
-    b = actor.db.scalars(select(Backup).order_by(Backup.id.desc()).limit(10))
-    return {"services": sv, "timezone": settings().org_timezone, "backup_ready": bool(settings().backup_passphrase),
+    return {"services": sv, "timezone": settings().org_timezone,
             "open_sessions": actor.db.scalar(select(func.count()).select_from(WifiSession)
-                                             .where(WifiSession.ended_at.is_(None))),
-            "backups": [{"id": x.id, "at": x.at, "size": x.size, "ok": x.ok, "verified": x.verified,
-                         "detail": x.detail} for x in b]}
+                                             .where(WifiSession.ended_at.is_(None)))}
 
-
-@router.post("/backups", status_code=202, tags=["system"])
-def backup_now(tasks: BackgroundTasks, actor: Actor = Depends(need("backup.run"))):
-    if not settings().backup_passphrase:
-        raise HTTPException(409, "Set BACKUP_PASSPHRASE on the server first")
-    actor.log("Started a backup")
-    actor.db.commit()
-    tasks.add_task(backup.run)
-    return {"ok": True}

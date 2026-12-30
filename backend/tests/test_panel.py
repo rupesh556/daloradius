@@ -93,7 +93,7 @@ def test_role_limits(db, make):
                          ("GET", "/audit"), ("GET", "/reports/audit"), ("GET", "/auth/staff"),
                          ("DELETE", f"/users/{u.id}")]),
                    (op, [("DELETE", f"/users/{u.id}"), ("GET", "/audit"), ("GET", "/auth/staff"),
-                         ("POST", "/nas"), ("POST", "/backups"), ("GET", "/users-import/template")])):
+                         ("POST", "/nas"), ("GET", "/users-import/template")])):
         for method, path in bad:
             body = {"status": "blocked"} if path.endswith("status") else {}
             assert c.request(method, V + path, json=body).status_code == 403, path
@@ -423,7 +423,7 @@ def test_old_health_is_not_shown_as_healthy(db, admin):
 
 
 def test_no_automatic_backup(db, monkeypatch):
-    """The owner turned the nightly backup off: the worker never makes one, and that is not a fault."""
+    """The owner turned the nightly backup off: the worker never makes one, and System health does not show it."""
     from app import worker
     from app.models import Backup, ServiceStatus
 
@@ -433,7 +433,7 @@ def test_no_automatic_backup(db, monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         worker.main()
     assert db.scalar(select(Backup)) is None
-    assert db.get(ServiceStatus, "Backup").status == "healthy"
+    assert db.get(ServiceStatus, "Database") and not db.get(ServiceStatus, "Backup")
 
 
 def test_failed_backup_leaves_no_half_file(db, monkeypatch, tmp_path):

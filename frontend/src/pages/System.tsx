@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { del, download, get, patch, post, put } from "../api";
-import { DrawerHead, Empty, Field, Load, Table, Tag, size, useData, useLate, useSave, useShell, when, PasswordField } from "../ui";
+import { DrawerHead, Empty, Field, Load, Table, Tag, useData, useLate, useSave, useShell, when, PasswordField } from "../ui";
 import { Search } from "./Users";
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -33,7 +33,7 @@ export function Alerts() {
 }
 
 interface Nas { id: number; name: string; ip: string; coa_port: number; last_seen_at: string | null }
-interface Sys { services: { name: string; status: string; detail: string; checked_at: string }[]; timezone: string; backup_ready: boolean; backups: { id: number; at: string; size: number; ok: boolean; verified: boolean; detail: string }[] }
+interface Sys { services: { name: string; status: string; detail: string; checked_at: string }[]; timezone: string; }
 export function System() {
   const d = useData<Sys>("/system", 20_000), nas = useData<Nas[]>("/nas"), { can, drawer, toast, version, ask, refresh } = useShell();
   useEffect(() => { if (version) { void nas.reload(); void d.reload(); } }, [version]);
@@ -42,10 +42,7 @@ export function System() {
     <div className="hd sec" style={{ alignItems: "center" }}><h2>Aruba access points</h2>{can("settings.manage") && <button className="btn" onClick={() => drawer(<NasForm />)}>Add access point</button>}</div>
     <Load q={nas}>{(l) => <Table head={["Name", "Address", "Disconnect port", "Last report", ""]} empty="None yet. Add the Instant virtual controller here, and logins from it are answered a few seconds later."
       rows={l.map((n) => ({ key: n.id, cells: [<b>{n.name}</b>, <span className="mac">{n.ip}</span>, n.coa_port, when(n.last_seen_at), can("settings.manage") ? <span style={{ display: "inline-flex", gap: 8 }}><button className="btn" onClick={() => drawer(<NasForm n={n} />)}>Edit</button>
-        <button className="btn d" onClick={() => ask({ title: `Remove ${n.name}?`, text: "Logins from this access point stop working within a few seconds.", button: "Remove", run: async () => { await del(`/nas/${n.id}`); refresh(); toast("Removed"); } })}>Remove</button></span> : null] }))} />}</Load>
-    <div className="hd sec" style={{ alignItems: "center" }}><h2>Backups</h2>{can("backup.run") && <button className="btn" disabled={!x.backup_ready} onClick={() => void post("/backups").then(() => toast("Backup started. It shows here when checked."), (e) => toast(e.message))}>Back up now</button>}</div>
-    <p className="s" style={{ marginBottom: 8 }}>{x.backup_ready ? "Every backup is encrypted, then restored into a test database to prove that it works. Restoring for real is done on the server." : "Set BACKUP_PASSPHRASE on the server to turn backups on."}</p>
-    {x.backups.map((b) => <div className="li" key={b.id}><div><b>{when(b.at)}</b><small>{b.detail}{b.size ? `, ${size(b.size)}` : ""}</small></div><Tag s={b.verified ? "Checked" : "Failed"} tone={b.verified ? "ok" : "no"} /></div>)}</>}</Load></div>;
+        <button className="btn d" onClick={() => ask({ title: `Remove ${n.name}?`, text: "Logins from this access point stop working within a few seconds.", button: "Remove", run: async () => { await del(`/nas/${n.id}`); refresh(); toast("Removed"); } })}>Remove</button></span> : null] }))} />}</Load></>}</Load></div>;
 }
 
 function NasForm({ n }: { n?: Nas }) {
@@ -61,7 +58,7 @@ function NasForm({ n }: { n?: Nas }) {
 }
 
 interface Acc { id: number; username: string; full_name: string; role: string; disabled: boolean; totp_on: boolean }
-const ROLES = [["admin", "Admin", "Everything, including panel accounts and backups"], ["operator", "Operator", "Users, devices, passwords, sessions and vouchers"], ["readonly", "Read-only", "Can look and download reports, but change nothing"]];
+const ROLES = [["admin", "Admin", "Everything, including panel accounts"], ["operator", "Operator", "Users, devices, passwords, sessions and vouchers"], ["readonly", "Read-only", "Can look and download reports, but change nothing"]];
 export function StaffPage() {
   const d = useData<Acc[]>("/auth/staff"), { drawer, version } = useShell();
   useEffect(() => { if (version) void d.reload(); }, [version]);

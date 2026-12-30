@@ -13,7 +13,7 @@ from . import policy, sessions
 from .audit import alert
 from .config import settings
 from .db import engine
-from .models import (Alert, Backup, LoginEvent, Nas, ServiceStatus, Throttle, UsageDaily, User, WebSession,
+from .models import (Alert, LoginEvent, Nas, ServiceStatus, Throttle, UsageDaily, User, WebSession,
                      WifiSession)
 from .util import local_day, utcnow
 
@@ -87,7 +87,7 @@ def certificate(db: Session) -> str | None:
 
 def health(db: Session, radius: list[tuple[str, str, int, str]] = ()) -> None:
     db.execute(text("select 1"))
-    names = {"Database", "Backup", "Background worker", certificate(db)} | {r[0] for r in radius}
+    names = {"Database", "Background worker", certificate(db)} | {r[0] for r in radius}
     _set(db, "Database", "healthy", "Users, MACs and usage")
     for name, host, port, secret in radius:
         ok = radius_ping(host, port, secret)
@@ -102,11 +102,6 @@ def health(db: Session, radius: list[tuple[str, str, int, str]] = ()) -> None:
         names.add(f"Aruba: {n.name}"[:80])
         _set(db, f"Aruba: {n.name}"[:80], "healthy" if fresh else "degraded",
              "Sending session reports" if fresh else "No session reports in the last 20 minutes")
-    b = db.scalar(select(Backup).order_by(Backup.id.desc()).limit(1))
-    # Nobody makes one every night: only the panel's button, an upgrade or a recovery file does.
-    _set(db, "Backup", "degraded" if b and not b.verified else "healthy",
-         "No automatic backup. " + ("None made yet" if not b else f"Last one: {local_day(b.at):%d %b %Y}" if b.verified
-                                    else f"The last one failed: {b.detail}"))
     _set(db, "Background worker", "healthy", "Expiry and alerts")
     db.execute(delete(ServiceStatus).where(ServiceStatus.name.not_in(names - {None})))  # an access point was removed
     db.commit()
