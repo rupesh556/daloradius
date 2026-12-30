@@ -126,10 +126,17 @@ removed, and then the copy that an upgrade made first. The software makes no bac
 Panel design (the owner, 2026-12-30): dark menu in three groups with orange as the only
 accent. The Users page is a list with the details beside it. The owner tried
 a table with filters as well and dropped it the same day.
-The Settings page holds what was on the Panel accounts and System health pages, which are
-gone from the menu. The Activity page joins Alerts, Wi-Fi logins and the Audit log. Live
-sessions is gone too: the Overview lists everyone on the Wi-Fi. No day and night
-switch: the panel follows the computer's own light or dark setting.
+The Settings page holds the Admin accounts (called Panel accounts at first) and System
+health. An account's full name and username can be corrected there. The Activity page joins
+Alerts, Wi-Fi logins and the Audit log. Live
+sessions is gone too: the Overview lists everyone on the Wi-Fi. Day and night
+mode: a button in the header, and on the sign-in page a lamp whose cord is pulled down. The
+choice stays in that browser; until one is made, the computer's own setting is used.
+
+The Admin role can remove alerts and Wi-Fi logins from the Activity page, one or all (the
+owner, 2026-12-30). They leave the page but the record stays: logins are still in the Login
+history report, both go after 180 days, and the audit log keeps who removed what. The audit
+log itself cannot be removed.
 
 No command to reset a forgotten Admin password (the owner, 2026-12-30): another Admin
 changes it in Settings, or `create-admin` on the server makes a new Admin.

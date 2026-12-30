@@ -8,13 +8,13 @@ import pyotp
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.exc import DBAPIError
 
-from app import deps, policy
+from app import audit, deps, policy
 from app.config import settings
 from app.main import app
-from app.models import AuditLog, LoginEvent, SiteUse, UsageDaily, UsagePart, User, WifiSession
+from app.models import Alert, AuditLog, LoginEvent, SiteUse, Staff, UsageDaily, UsagePart, User, WifiSession
 from app.security import encrypt
 from app.util import day_start, local_day, utcnow
 from tests.conftest import HDR, MAC1, MAC2, MAC3, PW, sign_in, user_json
@@ -511,6 +511,54 @@ def test_login_list(db, make):
     assert len(get()) == 4 and get()[0]["reason"] == "Username not found" and get()[1]["name"] == u.full_name
     assert len(get(q="accepted")) == 3 and len(get(q="not found")) == 1 and len(get(q="a45e6012")) == 3
     assert len(get(size=2)) == 2 and len(get(before=get(size=2)[-1]["id"])) == 2 and get(q="%") == []
+
+
+def test_admin_account_names_can_be_corrected(admin, db):
+    op = sign_in(db, "operator")
+    sid = next(x["id"] for x in admin.get(f"{V}/auth/staff").json() if x["username"] == "operator")
+    code = pyotp.TOTP(admin.secret)
+    def edit(**kw):
+        db.execute(update(Staff).values(totp_last_step=0))
+        db.commit()
+        return admin.patch(f"{V}/auth/staff/{sid}", json=kw | {"my_password": PW, "my_code": code.at(time.time())})
+    r = edit(username="neha.v", full_name="Neha Verma")
+    assert r.status_code == 200 and (r.json()["username"], r.json()["full_name"]) == ("neha.v", "Neha Verma")
+    me = op.get(f"{V}/auth/me").json()  # still signed in, with the new name
+    assert (me["name"], me["username"], me["role"]) == ("Neha Verma", "neha.v", "operator")
+    assert "username" in edit(username="admin").json()["detail"] and edit(username="A b").status_code == 422
+    log = db.scalar(select(AuditLog).where(AuditLog.action == "Changed admin account").order_by(AuditLog.id.desc()))
+    assert log.detail["before"]["username"] == "operator" and log.detail["after"]["username"] == "neha.v"
+    login = lambda name: TestClient(app, headers=HDR).post(f"{V}/auth/login", json={"username": name, "password": PW})
+    assert login("neha.v").status_code == 200 and login("operator").status_code != 200
+    assert edit(role="readonly").status_code == 200 and op.get(f"{V}/auth/me").status_code == 401
+
+
+def test_only_admin_removes_alerts_and_logins(admin, make, db):
+    u = make()
+    a = [Alert(severity="info", key=f"k{i}", message=f"Alert {i}") for i in range(3)]
+    e = [LoginEvent(username=u.username, user_id=u.id, mac=MAC1, ok=False, reason="Wrong password") for _ in range(3)]
+    db.add_all(a + e)
+    db.commit()
+    for role in ("operator", "readonly"):
+        c = sign_in(db, role)
+        for path in (f"alerts/{a[0].id}", f"alerts?upto={a[2].id}", f"logins/{e[0].id}", f"logins?upto={e[2].id}"):
+            assert c.delete(f"{V}/{path}").status_code == 403, (role, path)
+    for path, rows in (("alerts", a), ("logins", e)):
+        def shown():
+            x = admin.get(f"{V}/{path}").json()
+            return [i["id"] for i in (x["items"] if path == "alerts" else x)]
+        assert admin.delete(f"{V}/{path}/{rows[0].id}").status_code == 200
+        assert admin.delete(f"{V}/{path}/{rows[0].id}").status_code == 404
+        assert shown() == [rows[2].id, rows[1].id]
+        assert admin.delete(f"{V}/{path}?upto={rows[1].id}").json() == {"removed": 1}  # the newer line stays
+        assert shown() == [rows[2].id]
+    assert admin.get(f"{V}/alerts").json()["unread"] == 1
+    assert len(admin.get(f"{V}/users/{u.id}").json()["logins"]) == 1
+    assert audit.alert(db, "info", "k0", "Alert 0") is False  # a removed alert does not come straight back
+    assert admin.get(f"{V}/reports/logins?fmt=csv").text.count("Wrong password") == 3  # the record stays
+    log = db.scalars(select(AuditLog.action).where(AuditLog.action.like("Removed%")).order_by(AuditLog.id)).all()
+    assert log == ["Removed alert", "Removed all alerts", "Removed Wi-Fi login", "Removed all Wi-Fi logins"]
+    assert admin.delete(f"{V}/audit/1").status_code in (404, 405)
 
 
 def test_renew_voucher(admin, db):

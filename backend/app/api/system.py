@@ -12,7 +12,7 @@ from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import case, func, or_, select, update
 from sqlalchemy.orm import selectinload
 
 from .. import policy
@@ -45,8 +45,8 @@ def audit_list(actor: Actor = Depends(need("audit.view")), q: str = "", before: 
 @router.get("/logins", tags=["audit"])
 def login_list(actor: Actor = Depends(need("users.view")), q: str = "", before: int = 0,
                size: int = Query(100, ge=1, le=500)):
-    s = select(LoginEvent, User.full_name).outerjoin(User, User.id == LoginEvent.user_id).order_by(
-        LoginEvent.id.desc()).limit(size)
+    s = select(LoginEvent, User.full_name).outerjoin(User, User.id == LoginEvent.user_id).where(
+        LoginEvent.removed_at.is_(None)).order_by(LoginEvent.id.desc()).limit(size)
     if before:
         s = s.where(LoginEvent.id < before)
     if q := q.strip().lower():
@@ -61,10 +61,11 @@ def login_list(actor: Actor = Depends(need("users.view")), q: str = "", before: 
 
 @router.get("/alerts", tags=["alerts"])
 def alerts(actor: Actor = Depends(need("alerts.view"))):
-    unread = actor.db.scalar(select(func.count()).select_from(Alert).where(Alert.read_at.is_(None)))
+    unread = actor.db.scalar(select(func.count()).select_from(Alert).where(
+        Alert.read_at.is_(None), Alert.removed_at.is_(None)))
     return {"unread": unread, "items": [
         {"id": a.id, "at": a.at, "severity": a.severity, "message": a.message, "read": bool(a.read_at)}
-        for a in actor.db.scalars(select(Alert).order_by(Alert.id.desc()).limit(100))]}
+        for a in actor.db.scalars(select(Alert).where(Alert.removed_at.is_(None)).order_by(Alert.id.desc()).limit(100))]}
 
 
 @router.post("/alerts/read", tags=["alerts"])
@@ -72,6 +73,54 @@ def alerts_read(actor: Actor = Depends(need("alerts.edit"))):
     actor.db.query(Alert).filter(Alert.read_at.is_(None)).update({"read_at": utcnow()})
     actor.db.commit()
     return {"ok": True}
+
+
+# Only the Admin role may remove alerts and Wi-Fi logins. They leave the page, the record stays, and the audit
+# log, which cannot be removed, says who removed what.
+
+def _remove(actor: Actor, table, upto: int, what: str) -> dict:
+    """Everything up to the newest line the Admin saw, not a line that came after it."""
+    n = actor.db.execute(update(table).where(table.id <= upto, table.removed_at.is_(None)).values(
+        removed_at=utcnow())).rowcount
+    if n:
+        actor.log(f"Removed all {what}", f"{n} lines")
+    actor.db.commit()
+    return {"removed": n}
+
+
+def _shown(actor: Actor, table, i: int):
+    x = actor.db.get(table, i, with_for_update=True)
+    if not x or x.removed_at:
+        raise HTTPException(404, "This line is already gone.")
+    return x
+
+
+@router.delete("/alerts/{aid}", tags=["alerts"])
+def alert_remove(aid: int, actor: Actor = Depends(need("logs.remove"))):
+    a = _shown(actor, Alert, aid)
+    a.removed_at = utcnow()
+    actor.log("Removed alert", a.message[:200], at=a.at.isoformat())
+    actor.db.commit()
+    return {"ok": True}
+
+
+@router.delete("/alerts", tags=["alerts"])
+def alerts_remove(upto: int, actor: Actor = Depends(need("logs.remove"))):
+    return _remove(actor, Alert, upto, "alerts")
+
+
+@router.delete("/logins/{eid}", tags=["audit"])
+def login_remove(eid: int, actor: Actor = Depends(need("logs.remove"))):
+    e = _shown(actor, LoginEvent, eid)
+    e.removed_at = utcnow()
+    actor.log("Removed Wi-Fi login", e.username, at=e.at.isoformat(), mac=e.mac, result=e.reason or "Accepted")
+    actor.db.commit()
+    return {"ok": True}
+
+
+@router.delete("/logins", tags=["audit"])
+def logins_remove(upto: int, actor: Actor = Depends(need("logs.remove"))):
+    return _remove(actor, LoginEvent, upto, "Wi-Fi logins")
 
 
 # ---- Reports ----

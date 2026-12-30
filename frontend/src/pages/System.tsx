@@ -27,35 +27,45 @@ export function Activity() {
     {on[0] === "alerts" ? <Alerts /> : on[0] === "logins" ? <Logins /> : <Audit />}</>;
 }
 
+/** The Remove buttons, for the Admin role only. */
+function useRemove(path: string, done: (id: number | null) => void) {
+  const { ask, can, refresh, toast } = useShell(), kept = "It leaves this page. The audit log keeps who removed it.";
+  const run = (url: string, id: number | null) => async () => { await del(url); done(id); refresh(); toast("Removed"); };
+  return can("logs.remove") ? { one: (what: string, text: string, id: number) => ask({ title: `Remove ${what}?`, text: `${text} ${kept}`, button: "Remove", run: run(`${path}/${id}`, id) }),
+    all: (what: string, newest: number) => ask({ title: `Remove all ${what}?`, text: "All of them leave this page, older ones too. The audit log keeps who removed them.", button: "Remove all", run: run(`${path}?upto=${newest}`, null) }) } : null;
+}
+
 /** A list that is searched on the server and read 100 lines at a time. */
 function useLines<T extends { id: number }>(path: string) {
   const [q, setQ] = useState(""), late = useLate(q), url = `${path}?q=${encodeURIComponent(late)}`, d = useData<T[]>(url), [more, setMore] = useState<T[]>([]), [end, setEnd] = useState(false), { toast } = useShell();
   useEffect(() => { setMore([]); setEnd(false); }, [late]);
   const older = (all: T[]) => void get<T[]>(`${url}&before=${all[all.length - 1].id}`).then((r) => { setMore([...more, ...r]); setEnd(r.length < 100); }, (e) => toast(e.message));
-  return { d, more, search: (label: string) => <div className="bar"><Search v={q} set={setQ} label={label} /></div>, empty: (t: string) => late ? "Nothing matches. Clear the search." : t,
+  const join = (l: T[]) => [...l, ...more.filter((m) => !l.length || m.id < l[l.length - 1].id)], gone = (id: number | null) => { setMore(id === null ? [] : more.filter((m) => m.id !== id)); void d.reload(); };
+  return { d, join, gone, searching: !!late, search: (label: string) => <div className="bar"><Search v={q} set={setQ} label={label} /></div>, empty: (t: string) => late ? "Nothing matches. Clear the search." : t,
     next: (all: T[]) => all.length >= 100 && !end && <div className="pg"><button className="btn" onClick={() => older(all)}>Show older</button></div> };
 }
 
 interface Login { id: number; at: string; username: string; name: string; mac: string; ok: boolean; reason: string }
 function Logins() {
-  const x = useLines<Login>("/logins");
-  return <div className="w"><p className="s" style={{ marginBottom: 14 }}>Every time a phone tried to connect, and why it was refused.</p>{x.search("Search name, username, MAC or reason")}
-    <Load q={x.d}>{(l) => { const all = [...l, ...x.more]; return <><Table head={["User", "MAC address", "Result", "Time"]} empty={x.empty("No Wi-Fi logins yet.")}
-      rows={all.map((e) => ({ key: e.id, cells: [<div><b>{e.name || e.username || "No username"}</b>{e.name && <small className="s" style={{ display: "block" }}>{e.username}</small>}</div>, <span className="mac">{e.mac || "None"}</span>, <Tag s={e.ok ? "Accepted" : e.reason} tone={e.ok ? "ok" : "no"} />, when(e.at)] }))} />{x.next(all)}</>; }}</Load></div>;
+  const x = useLines<Login>("/logins"), rm = useRemove("/logins", x.gone);
+  return <div className="w"><div className="hd" style={{ alignItems: "center", marginBottom: 14 }}><p className="s">Every time a phone tried to connect, and why it was refused.</p>{rm && !x.searching && !!x.d.data?.length && <button className="btn d" onClick={() => rm.all("Wi-Fi logins", x.d.data![0].id)}>Remove all</button>}</div>{x.search("Search name, username, MAC or reason")}
+    <Load q={x.d}>{(l) => { const all = x.join(l); return <><Table head={["User", "MAC address", "Result", "Time", ...(rm ? [""] : [])]} empty={x.empty("No Wi-Fi logins yet.")}
+      rows={all.map((e) => ({ key: e.id, cells: [<div><b>{e.name || e.username || "No username"}</b>{e.name && <small className="s" style={{ display: "block" }}>{e.username}</small>}</div>, <span className="mac">{e.mac || "None"}</span>, <Tag s={e.ok ? "Accepted" : e.reason} tone={e.ok ? "ok" : "no"} />, when(e.at), ...(rm ? [<button className="btn d" aria-label={`Remove login of ${e.name || e.username || "no username"}, ${when(e.at)}`} onClick={() => rm.one("this login", `${e.name || e.username || "No username"}, ${when(e.at)}.`, e.id)}>Remove</button>] : [])] }))} />{x.next(all)}</>; }}</Load></div>;
 }
 
 interface Entry { id: number; at: string; actor: string; role: string; action: string; target: string; ok: boolean; ip: string }
 function Audit() {
   const x = useLines<Entry>("/audit");
   return <div className="w"><p className="s" style={{ marginBottom: 14 }}>What the staff did in the panel. Nobody can change or delete these lines from here.</p>{x.search("Search person, action or username")}
-    <Load q={x.d}>{(l) => { const all = [...l, ...x.more]; return <><Table head={["Who", "Action", "On", "Result", "Time"]} empty={x.empty("No activity yet.")}
+    <Load q={x.d}>{(l) => { const all = x.join(l); return <><Table head={["Who", "Action", "On", "Result", "Time"]} empty={x.empty("No activity yet.")}
       rows={all.map((e) => ({ key: e.id, cells: [<div><b>{e.actor || "Unknown"}</b><small className="s" style={{ display: "block" }}>{e.ip}</small></div>, e.action, e.target, <Tag s={e.ok ? "Done" : "Failed"} tone={e.ok ? "" : "no"} />, when(e.at)] }))} />{x.next(all)}</>; }}</Load></div>;
 }
 
 function Alerts() {
   const d = useData<{ unread: number; items: { id: number; at: string; severity: string; message: string; read: boolean }[] }>("/alerts", 30_000), { can, refresh, toast } = useShell();
-  return <div className="w"><Load q={d}>{(x) => x.items.length ? <>{x.unread > 0 && can("alerts.edit") && <div className="hd" style={{ alignItems: "center" }}><p>{x.unread} new</p><button className="btn" onClick={() => void post("/alerts/read").then(() => { void d.reload(); refresh(); }, (e) => toast(e.message))}>Mark all as read</button></div>}
-    {x.items.map((a) => <div className="li" key={a.id}><div><b style={{ fontWeight: a.read ? 400 : 600 }}>{a.message}</b><small>{when(a.at)}</small></div><Tag s={a.severity} /></div>)}</> : <Empty>No alerts. You will see unknown devices, repeated wrong logins and service problems here.</Empty>}</Load></div>;
+  const rm = useRemove("/alerts", () => void d.reload());
+  return <div className="w"><Load q={d}>{(x) => x.items.length ? <>{(x.unread > 0 && can("alerts.edit") || rm) && <div className="hd" style={{ alignItems: "center" }}><p>{x.unread ? `${x.unread} new` : "Nothing new"}</p><div className="rm">{x.unread > 0 && can("alerts.edit") && <button className="btn" onClick={() => void post("/alerts/read").then(() => { void d.reload(); refresh(); }, (e) => toast(e.message))}>Mark all as read</button>}{rm && <button className="btn d" onClick={() => rm.all("alerts", x.items[0].id)}>Remove all</button>}</div></div>}
+    {x.items.map((a) => <div className="li" key={a.id}><div><b style={{ fontWeight: a.read ? 400 : 600 }}>{a.message}</b><small>{when(a.at)}</small></div><div className="rm"><Tag s={a.severity} />{rm && <button className="btn d" aria-label={`Remove: ${a.message}`} onClick={() => rm.one("this alert", a.message, a.id)}>Remove</button>}</div></div>)}</> : <Empty>No alerts. You will see unknown devices, repeated wrong logins and service problems here.</Empty>}</Load></div>;
 }
 
 interface Nas { id: number; name: string; ip: string; coa_port: number; last_seen_at: string | null }
@@ -85,11 +95,11 @@ function NasForm({ n }: { n?: Nas }) {
 }
 
 interface Acc { id: number; username: string; full_name: string; role: string; disabled: boolean; totp_on: boolean }
-const ROLES = [["admin", "Admin", "Everything, including panel accounts"], ["operator", "Operator", "Users, devices, passwords, sessions and vouchers"], ["readonly", "Read-only", "Can look and download reports, but change nothing"]];
+const ROLES = [["admin", "Admin", "Everything, including admin accounts"], ["operator", "Operator", "Users, devices, passwords, sessions and vouchers"], ["readonly", "Read-only", "Can look and download reports, but change nothing"]];
 function Accounts() {
   const d = useData<Acc[]>("/auth/staff"), { drawer, version } = useShell();
   useEffect(() => { if (version) void d.reload(); }, [version]);
-  return <div><div className="hd" style={{ alignItems: "center" }}><div><h2>Panel accounts</h2><p className="s">Give each person their own account, so the audit log shows who did what.</p></div><button className="btn" onClick={() => drawer(<StaffForm />)}>Add panel account</button></div>
+  return <div><div className="hd" style={{ alignItems: "center" }}><div><h2>Admin accounts</h2><p className="s">Give each person their own account, so the audit log shows who did what.</p></div><button className="btn" onClick={() => drawer(<StaffForm />)}>Add admin account</button></div>
     <Load q={d}>{(l) => <Table head={["Name", "Role", "2FA", "Status", ""]} empty="" rows={l.map((a) => ({ key: a.id, cells: [<div><b>{a.full_name}</b><small className="s" style={{ display: "block" }}>{a.username}</small></div>, ROLES.find((r) => r[0] === a.role)?.[1], a.totp_on ? "On" : "Set up at next sign-in", <Tag s={a.disabled ? "Disabled" : "Active"} />, <button className="btn" onClick={() => drawer(<StaffForm a={a} />)}>Manage</button>] }))} />}</Load></div>;
 }
 
@@ -98,13 +108,13 @@ function StaffForm({ a }: { a?: Acc }) {
   const go = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault(); const f = new FormData(e.currentTarget), s = (k: string) => String(f.get(k) ?? "");
     void save(async () => {
-      if (a) await patch(`/auth/staff/${a.id}`, { role: s("role"), disabled: s("disabled") === "1", new_password: s("password") || null, reset_2fa: f.has("r2fa"), my_password: s("mine"), my_code: s("code") });
+      if (a) await patch(`/auth/staff/${a.id}`, { ...(s("username").trim().toLowerCase() !== a.username && { username: s("username").trim().toLowerCase() }), full_name: s("full_name").trim(), role: s("role"), disabled: s("disabled") === "1", new_password: s("password") || null, reset_2fa: f.has("r2fa"), my_password: s("mine"), my_code: s("code") });
       else await post("/auth/staff", { username: s("username").trim().toLowerCase(), full_name: s("full_name").trim(), role: s("role"), password: s("password") });
-      refresh(); drawer(null); toast(a ? "Changes saved" : "Account added. They choose their own password at first sign-in.");
+      refresh(); drawer(null); dispatchEvent(new Event("me")); toast(a ? "Changes saved" : "Account added. They choose their own password at first sign-in.");
     });
   };
-  return <><DrawerHead><h2>{a ? a.full_name : "Add panel account"}</h2></DrawerHead><form onSubmit={go}>{err._ && <div className="er2" role="alert">{err._}</div>}
-    {!a && <><Field label="Full name" err={err.full_name}><input className="in" name="full_name" required /></Field><Field label="Username" err={err.username}><input className="in" name="username" autoCapitalize="none" autoComplete="off" required /></Field></>}
+  return <><DrawerHead><h2>{a ? a.full_name : "Add admin account"}</h2></DrawerHead><form onSubmit={go}>{err._ && <div className="er2" role="alert">{err._}</div>}
+    <Field label="Full name" err={err.full_name}><input className="in" name="full_name" defaultValue={a?.full_name} maxLength={120} required /></Field><Field label="Username" err={err.username}><input className="in" name="username" defaultValue={a?.username} autoCapitalize="none" autoComplete="off" required />{a && <small className="s">If you change it, they sign in with the new username.</small>}</Field>
     <Field label="Role"><select className="in" name="role" defaultValue={a?.role ?? "operator"}>{ROLES.map(([k, n, t]) => <option key={k} value={k}>{n}: {t}</option>)}</select></Field>
     {a && <Field label="Status"><select className="in" name="disabled" defaultValue={a.disabled ? "1" : "0"}><option value="0">Active</option><option value="1">Disabled</option></select></Field>}
     <PasswordField label={a ? "New password for them (leave empty to keep it)" : "First password, 12 characters or more"} err={err.new_password ?? err.password} name="password" autoComplete="new-password" minLength={12} required={!a} />

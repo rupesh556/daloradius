@@ -20,7 +20,7 @@ _OPERATE = _VIEW | {"users.edit", "users.password", "users.block", "devices.edit
 ROLES: dict[str, set[str]] = {
     "readonly": _VIEW,
     "operator": _OPERATE,
-    "admin": _OPERATE | {"users.delete", "users.import", "users.export_passwords", "audit.view", "staff.manage",
+    "admin": _OPERATE | {"logs.remove", "users.delete", "users.import", "users.export_passwords", "audit.view", "staff.manage",
                          "settings.manage"},
 }
 

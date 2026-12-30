@@ -217,7 +217,7 @@ def user_get(uid: int, actor: Actor = Depends(need("users.view"))):
     per = dict(db.execute(select(UsageDaily.day, func.sum(UsageDaily.up_bytes + UsageDaily.down_bytes))
                           .where(UsageDaily.user_id == uid, UsageDaily.day >= since).group_by(UsageDaily.day)).all())
     days = [since + timedelta(days=i) for i in range(7)]
-    logins = db.scalars(select(LoginEvent).where(LoginEvent.user_id == uid).order_by(LoginEvent.id.desc()).limit(10))
+    logins = db.scalars(select(LoginEvent).where(LoginEvent.user_id == uid, LoginEvent.removed_at.is_(None)).order_by(LoginEvent.id.desc()).limit(10))
     return user_out(u, per.get(local_day(), 0), bool(sessions.open_sessions(db, uid))) | {
         "blocked_sites": [x["name"] for x in _blocked(db, uid)],
         "history": [{"day": d, "bytes": int(per.get(d, 0))} for d in days],

@@ -9,6 +9,7 @@ import { Activity, Reports, Settings } from "./pages/System";
 import { Analytics } from "./pages/Analytics";
 import { Sites } from "./pages/Sites";
 import { VoucherForm, Vouchers } from "./pages/Vouchers";
+import { ThemeButton } from "./theme";
 import { Guard, Icon, Load, Provider, useData, useShell, when } from "./ui";
 
 export const Logo = () => (
@@ -85,6 +86,7 @@ function Panel({ me, signOut }: { me: Me; signOut: () => void }) {
       </aside>
       <div><header><h1>{page[1]}</h1>
         {page[0] === "overview" && can("users.view") && <Find />}
+        <ThemeButton />
         {can("alerts.view") && <Bell q={alerts} />}
         {page[0] === "vouchers" ? can("vouchers.edit") && <button className="btn p" onClick={() => drawer(<VoucherForm />)}><Icon n="plus" />New voucher</button>
           : page[0] === "help" ? can("help.edit") && <button className="btn p" onClick={() => drawer(<NoteForm />)}><Icon n="plus" />Add note</button>
@@ -102,7 +104,7 @@ export function App() {
       if ((e as { status: number }).status === 401) { setMe(null); setErr(""); } else setErr((e as Error).message);
     }
   }, []);
-  useEffect(() => { setSignedOut(() => setMe(null)); void load(); }, [load]);
+  useEffect(() => { setSignedOut(() => setMe(null)); void load(); addEventListener("me", load); return () => removeEventListener("me", load); }, [load]);
   const signOut = async () => { try { await post("/auth/logout"); } catch { /* already signed out */ } setMe(null); };
   if (me === undefined) return <Load q={{ error: err || undefined, reload: load } as { data?: null; error?: string; reload: () => void }}>{() => null}</Load>;
   if (!me || me.step) return <Gate me={me} done={load} signOut={signOut} />;

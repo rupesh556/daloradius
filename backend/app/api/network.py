@@ -153,7 +153,8 @@ def overview(actor: Actor = Depends(need("usage.view"))):
     st = [(u.kind, policy.state(u, now)) for u in users]
     by_id, used = {u.id: u for u in users}, today_usage(db)
     top = sorted(((by_id[i], b) for i, b in used.items() if i in by_id), key=lambda x: -x[1])[:5]
-    fails = db.scalars(select(LoginEvent).where(LoginEvent.ok.is_(False), LoginEvent.at >= start)
+    fails = db.scalars(select(LoginEvent).where(LoginEvent.ok.is_(False), LoginEvent.at >= start,
+                                                LoginEvent.removed_at.is_(None))
                        .order_by(LoginEvent.id.desc()).limit(5))
     return {"at": now, "online": online, "users": sum(k == "user" for k, _ in st), "points": points,
             "used_today": int(per.get(today, 0)),

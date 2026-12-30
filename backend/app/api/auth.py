@@ -189,7 +189,7 @@ def logout(response: Response, ws: WebSession = Depends(web_session), db: Sessio
     return {"ok": True}
 
 
-# ---- Panel accounts (Admin only) ----
+# ---- Admin accounts (Admin only) ----
 
 class StaffIn(BaseModel):
     username: str = Field(pattern=r"^[a-z0-9._-]{3,32}$")
@@ -199,6 +199,8 @@ class StaffIn(BaseModel):
 
 
 class StaffEdit(BaseModel):
+    username: str | None = Field(None, pattern=r"^[a-z0-9._-]{3,32}$")
+    full_name: str | None = Field(None, min_length=1, max_length=120)
     role: str | None = Field(None, pattern="^(admin|operator|readonly)$")
     disabled: bool | None = None
     new_password: str | None = Field(None, min_length=12, max_length=200)
@@ -229,7 +231,7 @@ def staff_add(b: StaffIn, actor: Actor = Depends(staff_admin)):
         raise HTTPException(422, {"username": "This username is already taken."})
     s = Staff(username=b.username, full_name=b.full_name, role=b.role, password_hash=hash_password(b.password))
     actor.db.add(s)
-    actor.log("Added panel account", b.username, role=b.role)
+    actor.log("Added admin account", b.username, role=b.role)
     actor.db.commit()
     return _staff(s)
 
@@ -247,7 +249,10 @@ def staff_edit(sid: int, b: StaffEdit, actor: Actor = Depends(staff_admin)):
     loses = s in admins and (b.disabled or (b.role and b.role != "admin"))
     if loses and len(admins) == 1:
         raise HTTPException(409, "This is the last Admin. Add another Admin first.")
+    if b.username and db.scalar(select(Staff.id).where(Staff.username == b.username, Staff.id != sid)):
+        raise HTTPException(422, {"username": "This username is already taken."})
     before = _staff(s)
+    s.username, s.full_name = b.username or s.username, b.full_name or s.full_name
     if b.role:
         s.role = b.role
     if b.disabled is not None:
@@ -256,8 +261,10 @@ def staff_edit(sid: int, b: StaffEdit, actor: Actor = Depends(staff_admin)):
         s.password_hash, s.must_change = hash_password(b.new_password), True
     if b.reset_2fa:
         s.totp_on, s.totp_enc, s.recovery, s.totp_last_step = False, None, [], 0
-    db.execute(delete(WebSession).where(WebSession.staff_id == s.id))
-    actor.log("Changed panel account", s.username, before=before, after=_staff(s),
+    after = _staff(s)
+    if b.new_password or b.reset_2fa or any(before[k] != after[k] for k in ("role", "disabled")):
+        db.execute(delete(WebSession).where(WebSession.staff_id == s.id))  # a corrected name signs nobody out
+    actor.log("Changed admin account", s.username, before=before, after=after,
               password_reset=bool(b.new_password), reset_2fa=b.reset_2fa)
     db.commit()
     return _staff(s)

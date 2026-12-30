@@ -2,9 +2,10 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { post, type Me } from "../api";
 import { Field, useSave, PasswordField } from "../ui";
 import { Logo } from "../App";
+import { Lamp } from "../theme";
 
 const Frame = ({ children }: { children: ReactNode }) => (
-  <div className="gate"><div><Logo /><p className="big2">Office Wi-Fi, under your control.</p><span className="s" style={{ color: "var(--sm)" }}>Sign-ins are recorded.</span></div><div>{children}</div></div>
+  <div className="gate"><div><Logo /><p className="big2">Office Wi-Fi, under your control.</p><span className="s" style={{ color: "var(--sm)" }}>Sign-ins are recorded.</span></div><Lamp /><div>{children}</div></div>
 );
 
 function SignIn({ done }: { done: () => void }) {

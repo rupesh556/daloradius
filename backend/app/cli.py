@@ -23,7 +23,7 @@ def create_admin(a) -> None:
             sys.exit("This username exists")
         db.add(Staff(username=a.username.lower(), full_name=a.name, role="admin", password_hash=hash_password(pw),
                      must_change=False))
-        audit.log(db, "server", "", "Added panel account", a.username.lower(), detail={"role": "admin"})
+        audit.log(db, "server", "", "Added admin account", a.username.lower(), detail={"role": "admin"})
         db.commit()
     print("Admin added. Sign in to the panel to set up 2FA.")
 
