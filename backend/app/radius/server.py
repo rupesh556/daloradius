@@ -168,7 +168,7 @@ class _Port(asyncio.DatagramProtocol):
 async def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
     s, loop, server = settings(), asyncio.get_running_loop(), Server()
-    ports = []
+    ports, pools, stop = [], [], threading.Event()
 
     async def refresh():
         try:
@@ -177,16 +177,25 @@ async def main() -> None:
             logger.warning("Access point list not refreshed: %s", type(e).__name__)  # keep using the last one
     await refresh()  # before the ports open, or the first requests would look like strangers
     # Separate workers, so a rush of usage reports cannot hold up logins.
-    for port, accounting in ((s.radius_auth_port, False), (s.radius_acct_port, True)):
-        pool = ThreadPoolExecutor(12 if not accounting else 6)
-        ports.append(await loop.create_datagram_endpoint(lambda: _Port(server, pool, accounting),
-                                                         local_addr=(s.radius_listen, port)))
-    threading.Thread(target=decide.replay_loop, args=(threading.Event(),), daemon=True).start()
-    logger.info("RADIUS server is running")
-    while ports:
-        server.tidy()
-        await asyncio.sleep(5)
-        await refresh()
+    try:
+        for port, accounting in ((s.radius_auth_port, False), (s.radius_acct_port, True)):
+            pools.append(ThreadPoolExecutor(12 if not accounting else 6))
+            ports.append((await loop.create_datagram_endpoint(
+                lambda pool=pools[-1], accounting=accounting: _Port(server, pool, accounting),
+                local_addr=(s.radius_listen, port)))[0])
+        threading.Thread(target=decide.replay_loop, args=(stop,), daemon=True).start()
+        logger.info("Wi-Fi login is running")
+        while True:
+            server.tidy()
+            await asyncio.sleep(5)
+            await refresh()
+    finally:  # free the ports, so that it can start again
+        stop.set()
+        for p in ports:
+            p.close()
+        for p in pools:
+            p.shutdown(wait=False)
+        await asyncio.sleep(0)
 
 
 if __name__ == "__main__":

@@ -12,7 +12,8 @@ class Base(DeclarativeBase):
 
 
 def _engine(url: str) -> Engine:
-    return create_engine(url, pool_pre_ping=True, pool_size=10, max_overflow=20,
+    # Enough for every thread of the application, so a busy panel cannot hold up a login. PostgreSQL allows 100.
+    return create_engine(url, pool_pre_ping=True, pool_size=20, max_overflow=45,
                          connect_args={"connect_timeout": 3})
 
 

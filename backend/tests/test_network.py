@@ -1,12 +1,9 @@
 import asyncio
 import hashlib
-import os
 import socket
 import struct
-import sys
 import threading
 import time
-from pathlib import Path
 from datetime import timedelta
 
 import pytest
@@ -299,6 +296,24 @@ def test_health_shows_where_lookups_come_from(db, make):
     assert s.shown == "healthy" and s.detail.startswith("Lookups in 5 minutes: 2 from connected users, 4")
 
 
+def test_the_application_is_one_line(db, monkeypatch):
+    monkeypatch.setattr(worker.time, "sleep", lambda _: None)
+    one = [("RADIUS server 1", "127.0.0.1", 1812, "s")]
+
+    def shown(ok, servers=one):
+        monkeypatch.setattr(worker, "radius_ping", lambda *a: ok)
+        worker.health(db, servers)
+        return {s.name: s.status for s in db.scalars(select(ServiceStatus)) if s.name not in ("Database", "Wi-Fi certificate")}
+    for old in ("RADIUS server 1", "Background worker"):  # from an earlier version
+        db.add(ServiceStatus(name=old, status="healthy", checked_at=utcnow()))
+    db.commit()
+    assert shown(True) == {"Wi-Fi Manager": "healthy"}
+    assert shown(False) == {"Wi-Fi Manager": "down"} == shown(False)
+    assert len(list(db.scalars(select(Alert).where(Alert.message.like("Wi-Fi Manager is down. Wi-Fi login%"))))) == 1
+    assert shown(True) == {"Wi-Fi Manager": "healthy"}
+    assert shown(True, one + [("RADIUS server 2", "127.0.0.1", 1813, "s")])["RADIUS server 2"] == "healthy"
+
+
 def test_quiet_aruba_has_no_label(db, make, nas):
     def shown():
         worker.health(db)
@@ -320,36 +335,28 @@ def test_quiet_aruba_has_no_label(db, make, nas):
 
 # ---- The one service ----
 
-def test_only_the_failed_part_starts_again(tmp_path, monkeypatch):
-    monkeypatch.setattr(run, "AGAIN", 0.2)
-    line = "import os,sys,time; open(sys.argv[1],'a').write(str(os.getpid())+chr(10)); time.sleep(float(sys.argv[2]))"
-    cmd = lambda f, s: [sys.executable, "-c", line, str(tmp_path / f), str(s)]
-    stop = threading.Event()
-    t = threading.Thread(target=run.run, args=({"good": cmd("good", 60), "bad": cmd("bad", 0)}, stop))
-    t.start()
-    time.sleep(3)
-    stop.set()
-    t.join(10)
-    good, bad = ((tmp_path / f).read_text().split() for f in ("good", "bad"))
-    assert not t.is_alive() and len(good) == 1 and len(bad) > 1
-    with pytest.raises(ProcessLookupError):  # stopping the service stops every part
-        os.kill(int(good[0]), 0)
+def test_only_the_failed_part_starts_again(monkeypatch):
+    monkeypatch.setattr(run, "AGAIN", 0.05)
+    n, stop = {"good": 0, "bad": 0, "exits": 0}, threading.Event()
 
+    def good():
+        n["good"] += 1
+        stop.wait(10)
 
-def test_a_failed_part_leaves_nothing_behind(tmp_path, monkeypatch):
-    """The panel has helper processes. If they stay after a crash they hold port 8000, and it never starts again."""
-    monkeypatch.setattr(run, "AGAIN", 60)
-    line = ("import subprocess,sys; p = subprocess.Popen(['sleep', '60']); "
-            "open(sys.argv[1], 'w').write(str(p.pid)); sys.exit(1)")
-    stop = threading.Event()
-    t = threading.Thread(target=run.run, args=({"panel": [sys.executable, "-c", line, str(tmp_path / "f")]}, stop))
-    t.start()
-    time.sleep(2)
-    state = Path(f"/proc/{(tmp_path / 'f').read_text()}/stat")
-    left = state.exists() and state.read_text().split()[2] != "Z"
+    def bad():
+        n["bad"] += 1
+        raise RuntimeError("x")
+
+    def exits():
+        n["exits"] += 1
+        raise SystemExit(1)
+    threads = run.start({"good": good, "bad": bad, "exits": exits}, stop)
+    time.sleep(0.6)
     stop.set()
-    t.join(10)
-    assert not left
+    for t in threads.values():
+        t.join(2)
+        assert not t.is_alive()
+    assert n["good"] == 1 and n["bad"] > 2 and n["exits"] > 2
 
 
 def test_parts_of_this_machine(monkeypatch):

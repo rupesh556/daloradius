@@ -249,7 +249,12 @@ class Server:
                 open_tcp -= 1
                 w.close()
         t, _ = await loop.create_datagram_endpoint(P, local_addr=(host, port))
-        return t, await asyncio.start_server(tcp, host, port)
+        try:
+            return t, await asyncio.start_server(tcp, host, port)
+        except OSError:
+            t.close()
+            await asyncio.sleep(0)
+            raise
 
 
 async def main() -> None:

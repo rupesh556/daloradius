@@ -37,7 +37,7 @@ export function Overview() {
       <div><section className="c"><div className="hd"><h2>People online today</h2></div><Plot pts={o.points} /></section>
       <section className="c"><div className="hd"><h2>Refused logins today</h2></div>{o.refused.map((f, i) => <div className="li" key={i}><div><b>{f.username || "No username"}</b><small>{clock(f.at)}</small></div><Tag s={f.reason} tone="no" /></div>)}{!o.refused.length && <p className="s">None today.</p>}</section>
       <section className="c"><div className="hd"><h2>Most data today</h2></div>{o.top.map((t) => <div className="row" key={t.id}><b>{t.full_name}</b><span>{size(t.bytes)}</span><Meter part={t.bytes / Math.max(1, o.top[0].bytes)} /></div>)}{!o.top.length && <p className="s">No data used yet today.</p>}</section>
-      <section className="c"><div className="hd"><h2>Services</h2>{can("system.view") && <a href="#system">Details</a>}</div>{o.services.map((s) => <div className="li" key={s.name}><div>{s.name}</div>{s.status && <Tag s={s.status} />}</div>)}{!o.services.length && <p className="s">The background worker has not reported yet.</p>}</section></div></div>
+      <section className="c"><div className="hd"><h2>System health</h2>{can("system.view") && <a href="#system">Details</a>}</div>{o.services.map((s) => <div className="li" key={s.name}><div>{s.name}</div>{s.status && <Tag s={s.status} />}</div>)}{!o.services.length && <p className="s">Nothing has been checked yet.</p>}</section></div></div>
   </div>}</Load>;
 }
 

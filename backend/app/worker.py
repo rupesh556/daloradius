@@ -18,6 +18,7 @@ from .models import (Alert, LoginEvent, Nas, ServiceStatus, Throttle, UsageDaily
 from .util import local_day, utcnow
 
 logger = logging.getLogger("worker")
+APP = "Wi-Fi Manager"
 
 
 def enforce(db: Session) -> int:
@@ -87,14 +88,21 @@ def certificate(db: Session) -> str | None:
 
 def health(db: Session, radius: list[tuple[str, str, int, str]] = ()) -> None:
     db.execute(text("select 1"))
-    names = {"Database", "Background worker", sites.SERVICE, certificate(db)} | {r[0] for r in radius}
+    names = {APP, "Database", sites.SERVICE, certificate(db)}
     _set(db, "Database", "healthy", "Users, MACs and usage")
+    login = True  # one application, so one line for all of it (the owner's choice)
     for name, host, port, secret in radius:
         ok = radius_ping(host, port, secret)
         if not ok:  # it may only be starting
             time.sleep(5)
             ok = radius_ping(host, port, secret)
-        _set(db, name, "healthy" if ok else "down", "Answers login requests" if ok else "Does not answer")
+        if len(radius) > 1:
+            names.add(name)
+            _set(db, name, "healthy" if ok else "down", "Answers login requests" if ok else "Does not answer")
+        else:
+            login = ok
+    _set(db, APP, "healthy" if login else "down",
+         "Panel, Wi-Fi login and alerts are running" if login else "Wi-Fi login does not answer. No new phone can connect")
     now = utcnow()
     for n in db.scalars(select(Nas)):
         name, status, detail = f"Aruba: {n.name}"[:80], "healthy", "Sending session reports"
@@ -108,7 +116,6 @@ def health(db: Session, radius: list[tuple[str, str, int, str]] = ()) -> None:
             status, detail = ("degraded", "People log in, but no session reports come. Check Accounting in Aruba") if (
                 db.scalar(q)) else ("", "Nobody is connected")  # no label at all, the owner's choice
         _set(db, name, status, detail)
-    _set(db, "Background worker", "healthy", "Expiry and alerts")
     db.execute(delete(ServiceStatus).where(ServiceStatus.name.not_in(names - {None})))  # an access point was removed
     db.commit()
 

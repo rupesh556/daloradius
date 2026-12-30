@@ -4,7 +4,7 @@ Ubuntu Server 24.04 on the office's own machines.
 
 | Machine | Command | Holds |
 |---|---|---|
-| Main server | `deploy/install.sh main` | Panel, database, worker, RADIUS server 1 |
+| Main server | `deploy/install.sh main` | Panel, database, worker, Wi-Fi login (RADIUS) |
 | Second server | `deploy/install.sh radius2` | RADIUS server 2 and a live copy of the database |
 
 Start with the main server and one test access point or SSID. Do not change the

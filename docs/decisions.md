@@ -10,7 +10,11 @@ These replace the matching parts of `original-spec.md`.
   and an active account. A correct password alone is not enough.
 - The admin adds each user's MAC address beforehand. There is no
   approve/disapprove step.
-- One RADIUS server. The owner decided on 2026-12-30 not to set up a second one.
+- One RADIUS server. The owner decided on 2026-12-30 not to set up a second one. 
+- One application (the owner, 2026-12-30): the panel, Wi-Fi login, site blocking and
+  background work run in one process (`backend/app/run.py`), and System health shows
+  them as one line, "Wi-Fi Manager". New features go inside it. The price: a crash of
+  the whole process stops all of them until systemd starts it again, seconds later.
   The software still supports it (`deploy/README.md`, section 3).
 
 ## Roles
