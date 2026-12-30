@@ -118,10 +118,6 @@ def short_lived(d: bytes) -> bytes:
         return d
 
 
-def blocked(db: Session, uid: int) -> list[str]:
-    return list(db.scalars(select(SiteBlock.site).where(SiteBlock.user_id == uid).order_by(SiteBlock.site)))
-
-
 # ---- Who is asking ----
 
 @dataclass

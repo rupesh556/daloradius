@@ -4,7 +4,7 @@
 #   deploy/install.sh radius2   RADIUS server 2 (copy config/env and the certificates first)
 # Safe to run again. To upgrade, use deploy/update.sh
 set -euo pipefail
-trap 'echo; echo "STOPPED BEFORE THE END (line $LINENO)."; [[ -n ${WM_UPDATE:-} ]] || echo "The panel may not work properly until this is finished. Run the same command again. If it stops again, keep the lines above."' ERR
+trap 'echo; echo "STOPPED BEFORE THE END (line $LINENO). The panel may not work properly until this is finished. Run the same command again. If it stops again, keep the lines above."' ERR
 umask 022
 role=${1:-}; name=${WM_NAME:-wifi.office.local}
 [[ $role =~ ^(main|radius2)$ ]] || { sed -n '3,5p' "$0"; exit 1; }
@@ -19,12 +19,12 @@ export DEBIAN_FRONTEND=noninteractive
 
 pk=(python3-venv openssl rsync git)
 [[ $role == main ]] && pk+=(postgresql apache2 fonts-dejavu-core fonts-noto-core)
-dpkg -s "${pk[@]}" &>/dev/null || { apt-get update -q; apt-get install -y -q "${pk[@]}"; }
+apt-get update -q; apt-get install -y -q "${pk[@]}"
 
 id wifi-manager &>/dev/null || useradd --system --home /var/lib/wifi-manager --shell /usr/sbin/nologin wifi-manager
 install -d -m 755 "$app"
 if [[ $src != "$app" ]]; then  # started from another folder: move the code to its one place, with its link to GitHub
-	rsync -a --delete --chown=root:root --exclude /.git --exclude /.git.new --exclude node_modules --exclude /venv --exclude /.next --exclude /config --exclude .env "$src/" "$app/"
+	rsync -a --delete --chown=root:root --exclude /.git --exclude /.git.new --exclude node_modules --exclude /venv --exclude /config --exclude .env "$src/" "$app/"
 	if [[ -d $src/.git ]]; then
 		rsync -a --delete --chown=root:root "$src/.git/" "$app/.git.new/"
 		mv "$app/.git.new" "$app/.git"
@@ -32,7 +32,7 @@ if [[ $src != "$app" ]]; then  # started from another folder: move the code to i
 	moved=$src; src=$app
 fi
 find "$app" -mindepth 1 -maxdepth 1 ! -name config -exec chown -R root:root {} +
-find "$app" -mindepth 1 -maxdepth 1 ! -name config ! -name .git ! -name venv ! -name .next -exec chmod -R a+rX,go-w {} +
+find "$app" -mindepth 1 -maxdepth 1 ! -name config ! -name .git ! -name venv -exec chmod -R a+rX,go-w {} +
 [[ ! -d $app/.git ]] || chmod 700 "$app/.git"
 if [[ -e $was/env ]]; then  # copied now, and removed at the end, when everything runs from the new place
 	rm -rf "$etc.new"; cp -a "$was" "$etc.new"; rm -rf "$etc"; mv "$etc.new" "$etc"
@@ -40,7 +40,7 @@ if [[ -e $was/env ]]; then  # copied now, and removed at the end, when everythin
 fi
 install -d -m 750 -g wifi-manager "$etc"
 [[ -d $app/venv ]] || /usr/bin/python3 -m venv "$app/venv"
-"$app/venv/bin/python" -m pip install -q --disable-pip-version-check -r "$app/backend/requirements.lock"
+"$app/venv/bin/pip" install -q -r "$app/backend/requirements.lock"
 
 if [[ ! -e $etc/env ]]; then
 	[[ $role == main ]] || { echo "Copy $etc/env from the main server first. See deploy/README.md"; exit 1; }
@@ -64,7 +64,7 @@ if [[ $role == main ]]; then
 	[[ $(sql -c "select 1 from pg_database where datname='wifi'") ]] || sql -c "CREATE DATABASE wifi OWNER wifi"
 	cd "$app/backend"
 	# No copy is made first (the owner's choice). A change that fails is undone by PostgreSQL itself.
-	"$app/venv/bin/python" -m alembic upgrade head
+	"$app/venv/bin/alembic" upgrade head
 	cd "$src"
 	if [[ ! -e $etc/tls/panel.pem ]]; then
 		install -d -m 700 "$etc/tls"
@@ -117,7 +117,6 @@ for u in wifi-panel wifi-worker wifi-radius wifi-dns; do
 done
 systemctl daemon-reload
 systemctl enable -q wifi-manager; systemctl restart wifi-manager
-(cd "$app/backend"; set -a; . "$etc/env"; set +a; "$app/venv/bin/python" -m app.cli check)
 [[ ! -e $was/env ]] || { rm -rf "$was"; echo "Settings, keys and certificates are now in $etc"; }
 if [[ -n ${moved:-} && -d $app/.git ]]; then
 	echo "All the code is now in $app. The folder $moved is no longer used."

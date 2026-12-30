@@ -13,7 +13,5 @@ __pycache__/
 .pytest_cache/
 node_modules/
 /venv/
-# A new version while deploy/update.sh prepares it
-/.next/
 # Settings, keys and certificates of this server
 /config/

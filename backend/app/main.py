@@ -6,13 +6,13 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import DataError, IntegrityError, OperationalError
 
-from .api import auth, devices, excel, help, me, network, system, user_sites, users
+from .api import auth, help, me, network, system, users
 from .db import engine
 
 logger = logging.getLogger("api")
 app = FastAPI(title="Wi-Fi Manager", docs_url=None, redoc_url=None, openapi_url=None)
 v1 = APIRouter(prefix="/api/v1")
-for m in (auth, devices, excel, help, me, network, system, user_sites, users):
+for m in (auth, help, me, network, system, users):
     v1.include_router(m.router)
 app.include_router(v1)
 

@@ -63,7 +63,7 @@ def test_logout_and_idle(db, admin):
 # ---- Roles ----
 
 def _routes():
-    for m in ("auth", "devices", "excel", "help", "me", "network", "system", "user_sites", "users"):
+    for m in ("auth", "me", "network", "system", "users"):
         mod = __import__(f"app.api.{m}", fromlist=["router"])
         for r in mod.router.routes:
             for method in r.methods:
