@@ -16,15 +16,6 @@ if [[ $src != "$app" && -e $app/.git ]]; then
 fi
 export DEBIAN_FRONTEND=noninteractive
 
-# Earlier versions had site control. While Aruba still sends its DNS here, stopping it would cut off that Wi-Fi.
-old=/etc/systemd/system/wifi-gateway.service
-if [[ -e $old ]]; then
-	echo "Site control is removed in this version. In Aruba, first delete the dns rule (Destination-NAT to this server)"
-	echo "from the role of the Wi-Fi. If it stays, phones on that Wi-Fi cannot open any site."
-	read -rp "Type YES when that rule is deleted: " yes || true
-	[[ ${yes:-} == YES ]] || { echo "Nothing was changed"; exit 1; }
-fi
-
 pk=(python3-venv openssl rsync git)
 [[ $role == main ]] && pk+=(postgresql apache2 gnupg fonts-dejavu-core fonts-noto-core)
 apt-get update -q; apt-get install -y -q "${pk[@]}"
@@ -105,9 +96,24 @@ if [[ $role == main || $role == radius2 ]]; then
 	rm -f /etc/systemd/system/wifi-radius-api.service /etc/systemd/system/freeradius.service.d/wifi-manager.conf "$etc/radius.env"
 	units+=(wifi-radius)
 fi
-if [[ -e $old ]]; then
-	systemctl disable -q --now wifi-gateway || true
-	rm -f "$old"; sed -i '/^\(SITE_MODE\|DNS_LISTEN\|DNS_UPSTREAM\)=/d' "$etc/env"
+if [[ $role == main ]]; then
+	# Site blocking replaces the older wifi-gateway service, which held the same port.
+	if [[ -e /etc/systemd/system/wifi-gateway.service ]]; then
+		systemctl disable -q --now wifi-gateway || true
+		rm -f /etc/systemd/system/wifi-gateway.service; sed -i '/^SITE_MODE=/d' "$etc/env"
+	fi
+	# Answer on the office address only: 127.0.0.53 belongs to Ubuntu's own DNS.
+	ip=${WM_IP:-${DNS_LISTEN:-$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')}}
+	up=${WM_DNS:-${DNS_UPSTREAM:-$(cat /run/systemd/resolve/resolv.conf /etc/resolv.conf 2>/dev/null | sed -n 's/^nameserver \([0-9.]*\)$/\1/p' | grep -v '^127\.' | awk '!x[$0]++' | head -2 | paste -sd, || true)}}
+	if [[ -n $ip && -n $up ]]; then
+		sed -i '/^\(DNS_LISTEN\|DNS_UPSTREAM\)=/d' "$etc/env"
+		printf 'DNS_LISTEN=%s\nDNS_UPSTREAM=%s\n' "$ip" "$up" >> "$etc/env"
+		units+=(wifi-dns)
+		echo "Site blocking answers DNS on $ip and asks $up"
+	else
+		echo "Site blocking is not started: this server's address or its DNS was not found."
+		echo "Run: sudo WM_IP=ADDRESS WM_DNS=ADDRESS $app/deploy/install.sh main"
+	fi
 fi
 for u in "${units[@]}"; do cp "$app/deploy/systemd/$u.service" /etc/systemd/system/; done
 systemctl daemon-reload

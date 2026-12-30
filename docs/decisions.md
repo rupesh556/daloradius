@@ -36,6 +36,20 @@ data limits. Data used is still counted and shown. Blocking an app by its Aruba
 through a machine of ours. `original-spec.md` and `ui-preview/` still show both
 features, as the first design.
 
+## Site blocking, brought back on 2026-12-30
+
+- The owner asked for sites to be blocked per user from the panel again. In the user's
+  details, Blocked sites holds a list of known apps and any other site by name.
+- Aruba sends only DNS (the question "what is the address of this site?") of the Wi-Fi role
+  to our server, which refuses names blocked for that user (`backend/app/sites.py`). Other
+  traffic does not pass through our server.
+- The names people look up are not saved. Only blocked sites and counts are.
+- The same idea was tried on the real access points on 2026-12-28. The owner reported that it
+  did not block, and the cause was never found. So System health now shows whether lookups
+  arrive, and from whom. **It has not worked on the real network yet.**
+- Sending all traffic of the test Wi-Fi through the server was raised by the owner the same
+  day as a question. It is not built.
+
 ## Stack and hosting
 
 Python (FastAPI), PostgreSQL, React with TypeScript, and Apache2 for the panel, on

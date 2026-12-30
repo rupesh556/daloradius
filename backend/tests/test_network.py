@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import socket
 import struct
@@ -7,9 +8,9 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import select
 
-from app import policy, sessions, worker
+from app import policy, sessions, sites, worker
 from app.integrations.aruba import coa
-from app.models import Alert, Device, LoginEvent, UsageDaily, User, Voucher, WifiSession
+from app.models import Alert, Device, LoginEvent, ServiceStatus, SiteBlock, UsageDaily, User, Voucher, WifiSession
 from app.radius import decide
 from app.util import utcnow
 from tests.conftest import MAC1, MAC2, MAC3
@@ -200,3 +201,95 @@ def test_silent_session_is_not_shown_online(db, make):
     db.scalar(select(WifiSession)).updated_at = utcnow() - timedelta(hours=1)
     db.commit()
     assert worker.close_stale(db) == 1
+
+
+# ---- Site blocking ----
+
+def query(host, ident=b"\x12\x34"):
+    return ident + b"\1\0\0\1" + bytes(6) + b"".join(bytes([len(p)]) + p.encode() for p in host.split(".")) + b"\0\0\1\0\1"
+
+
+def reply(q):
+    """One address, which the phone may keep for an hour."""
+    return q[:2] + b"\x81\x80\0\1\0\1" + bytes(4) + q[12:] + b"\xc0\x0c\0\1\0\1" + (3600).to_bytes(4, "big") + b"\0\4\1\2\3\4"
+
+
+def block(db, uid, *names):
+    db.add_all(SiteBlock(user_id=uid, site=x) for x in names)
+    db.commit()
+
+
+def test_dns_blocks_one_user_only(db, make):
+    a, b = make(), make("neha.verma", MAC2)
+    block(db, a.id, "youtube.com", "example.org")
+    acct("Start")
+    acct("Start", User_Name="neha.verma", Calling_Station_Id=MAC2, Acct_Session_Id="S2", Framed_IP_Address="10.0.0.8")
+    st = sites.State()
+    st.refresh()
+
+    class Up(asyncio.DatagramProtocol):
+        def connection_made(self, t):
+            self.t = t
+
+        def datagram_received(self, d, addr):
+            self.t.sendto(reply(d), addr)
+
+    async def go():
+        up, _ = await asyncio.get_running_loop().create_datagram_endpoint(Up, local_addr=("127.0.0.1", 15353))
+        s = sites.Server(st, [("127.0.0.1", 15399), ("127.0.0.1", 15353)])  # the first one is down
+
+        async def code(host, ip):
+            r = await s.answer(query(host), ip)
+            assert r[:2] == b"\x12\x34" and r[2] & 0x80
+            return r[3] & 15
+        for host in ("youtube.com", "WWW.YouTube.com", "rr3---sn-x.googlevideo.com", "youtubei.googleapis.com", "a.example.org"):
+            assert await code(host, "10.0.0.7") == 3, host
+            assert await code(host, "10.0.0.8") == 0, host
+        for host in ("google.com", "notyoutube.com", "youtube.com.example.net"):
+            assert await code(host, "10.0.0.7") == 0, host
+        assert await code("dns.google", "10.0.0.8") == 3  # nobody may use a private DNS
+        r = await s.answer(query("google.com"), "10.0.0.7")
+        assert r[-10:-6] == (60).to_bytes(4, "big") and r[-4:] == b"\1\2\3\4"
+        assert await s.answer(query("google.com"), "8.8.4.4") is None  # not a public DNS server
+        for bad in (b"", b"\0" * 12, query("a.b")[:-3], reply(query("a.b")), bytes(12) + b"\xff" * 9):
+            assert await s.answer(bad, "10.0.0.7") is None
+        up.close()
+        assert (await sites.Server(st, [("127.0.0.1", 15399)]).answer(query("google.com"), "10.0.0.7"))[3] & 15 == 2
+    asyncio.run(go())
+
+
+def test_dns_answer_cut_short_is_passed_on():
+    whole = reply(query("google.com"))
+    for n in range(len(whole)):
+        assert sites.short_lived(whole[:n]) == whole[:n]
+
+
+def test_address_of_a_new_connection(db, make):
+    """Aruba sends the address some minutes after a phone connects. A block must not wait for it."""
+    u = make()
+    acct("Start")
+    acct("Stop")
+    acct("Start", Acct_Session_Id="S2", Framed_IP_Address="")
+    st = sites.State()
+    st.refresh()
+    assert st.users == {"10.0.0.7": u.id}
+    make("neha.verma", MAC2)
+    acct("Start", User_Name="neha.verma", Calling_Station_Id=MAC2, Acct_Session_Id="S3")  # the address is someone else's now
+    st.refresh()
+    assert st.users != {"10.0.0.7": u.id} and len(st.users) == 1
+
+
+def test_health_shows_where_lookups_come_from(db, make):
+    make()
+    acct("Start")
+    st = sites.State()
+    st.refresh()
+    assert "No lookups" in st.report()[1]
+    st.asked[-1].update({"10.0.0.99": 4})
+    assert st.report() == ("degraded", "Lookups in 5 minutes: 0 from connected users, 4 from unknown addresses (10.0.0.99)")
+    st.asked[-1].update({"10.0.0.7": 2})
+    sites.save_report(st)
+    sites.save_report(st)
+    worker.health(db)
+    s = db.get(ServiceStatus, sites.SERVICE)
+    assert s.shown == "healthy" and s.detail.startswith("Lookups in 5 minutes: 2 from connected users, 4")

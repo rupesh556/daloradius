@@ -30,7 +30,7 @@ An update never touches these:
 | `/var/lib/wifi-manager` | Backups, and events waiting for the database |
 | PostgreSQL | Users, devices, sessions and logs |
 | `/etc/apache2/sites-available/wifi-manager.conf` | Panel's web address and allowed networks |
-| `/etc/systemd/system/wifi-*.service` | How Ubuntu starts the three services |
+| `/etc/systemd/system/wifi-*.service` | How Ubuntu starts the four services |
 
 Then make the first Admin account. It asks for a password, and the first sign-in
 sets up 2FA:
@@ -87,6 +87,47 @@ not validate".
 - [ ] Blocking a user disconnects them and keeps them out
 - [ ] The phone's IP address appears in Live sessions
 - [ ] Android, iPhone and Windows all connect
+
+### Blocking sites
+
+**Not proven on the real access points yet.** Try it on the test Wi-Fi with one phone.
+In the panel, block a site in the user's details (Users, Change blocked sites). For it to
+work, Aruba must send the Wi-Fi's DNS lookups to this server:
+
+1. Open port 53 on the server for the Wi-Fi network, UDP and TCP:
+   ```bash
+   sudo ufw allow from 192.168.0.0/16 to any port 53
+   ```
+2. From an office computer, `nslookup google.com SERVER-ADDRESS` must give an address. If it
+   does not, stop here: with the next step the Wi-Fi could not open any site.
+3. In Aruba, in the role of **the test Wi-Fi only**, add these rules at the top, in this order,
+   and keep "Allow any" last:
+
+   | Rule | Service | Action | Destination |
+   |---|---|---|---|
+   | 1 | Network, dns | Destination-NAT, IP `SERVER-ADDRESS`, port 53 | all destinations |
+   | 2 | Network, custom, TCP 853 (the phone's private DNS) | Deny | all destinations |
+
+4. Turn Private DNS off on the test phone, and mobile data and VPN too. Reconnect it.
+
+System health, Site blocking tells what is wrong if a blocked site still opens:
+
+| It shows | Meaning |
+|---|---|
+| Unknown | The service is not running: `journalctl -u wifi-dns -n 20` |
+| No lookups from the Wi-Fi | Aruba rule 1, the server's firewall, or a private DNS on the phone |
+| Lookups from unknown addresses only | Aruba sends them with its own address, or accounting is off, so the server cannot tell who is asking |
+| Lookups from connected users | This part works. Close the app on the phone and open it again |
+
+If lookups arrive but some phones get around it, their DNS may be a public one, which
+newer Android phones also ask over HTTPS. Add rules under rule 1 that deny everything to
+`8.8.8.8`, `8.8.4.4`, `1.1.1.1` and `1.0.0.1`.
+
+- While the server is off, this Wi-Fi cannot open sites. To get it back, delete rule 1 in Aruba.
+  A second DNS server would not help: Aruba sends every lookup to the address in the rule.
+- A VPN, mobile data, or an app that knows its servers' addresses can get around it.
+- `install.sh` finds this server's address and DNS. To choose others:
+  `sudo WM_IP=ADDRESS WM_DNS=ADDRESS /opt/wifi-manager/deploy/install.sh main`
 
 ## 3. Second RADIUS server (optional)
 
@@ -152,7 +193,7 @@ during that time.
   ```bash
   sudo /opt/wifi-manager/deploy/make-certs.sh /opt/wifi-manager/config/radius wifi.office.local renew && sudo systemctl restart wifi-radius
   ```
-- **Logs:** `journalctl -u wifi-panel -u wifi-worker -u wifi-radius`
+- **Logs:** `journalctl -u wifi-panel -u wifi-worker -u wifi-radius -u wifi-dns`
 
 ## New server after a crash
 

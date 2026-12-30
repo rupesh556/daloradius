@@ -57,6 +57,13 @@ class Device(Base):
                       UniqueConstraint("user_id", "mac"))
 
 
+class SiteBlock(Base):
+    """A site or app that one user may not open. Known apps are kept by their main domain."""
+    __tablename__ = "site_blocks"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    site: Mapped[str] = mapped_column(String(253), primary_key=True)
+
+
 class WifiSession(Base):
     __tablename__ = "wifi_sessions"
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)

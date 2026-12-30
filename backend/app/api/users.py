@@ -10,9 +10,9 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from .. import policy, sessions
+from .. import policy, sessions, sites
 from ..deps import ROLES, Actor, need
-from ..models import Device, LoginEvent, UsageDaily, User, WebSession, WifiSession
+from ..models import Device, LoginEvent, SiteBlock, UsageDaily, User, WebSession, WifiSession
 from ..security import decrypt, encrypt
 from ..util import Day, day_end, day_start, local_day, norm_mac, printable, private_mac, utcnow
 
@@ -219,6 +219,7 @@ def user_get(uid: int, actor: Actor = Depends(need("users.view"))):
     days = [since + timedelta(days=i) for i in range(7)]
     logins = db.scalars(select(LoginEvent).where(LoginEvent.user_id == uid).order_by(LoginEvent.id.desc()).limit(10))
     return user_out(u, per.get(local_day(), 0), bool(sessions.open_sessions(db, uid))) | {
+        "blocked_sites": [sites.name_of(x) for x in _blocked(db, uid)],
         "history": [{"day": d, "bytes": int(per.get(d, 0))} for d in days],
         "logins": [{"at": e.at, "ok": e.ok, "reason": e.reason, "mac": e.mac} for e in logins]}
 
@@ -291,9 +292,43 @@ def user_delete(uid: int, actor: Actor = Depends(need("users.delete"))):
     for d in list(u.devices):
         db.delete(d)
     db.query(WebSession).filter(WebSession.user_id == uid).delete()
+    db.query(SiteBlock).filter(SiteBlock.user_id == uid).delete()
     actor.log("Removed user", name, macs=macs)
     db.commit()
     return {"ok": True, "warning": drop["error"]}
+
+
+# ---- Blocked sites ----
+
+class SitesIn(BaseModel):
+    sites: list[str] = Field(max_length=100)
+
+    @field_validator("sites")
+    @classmethod
+    def names(cls, v):
+        return sorted({sites.clean(x) for x in v})
+
+
+def _blocked(db: Session, uid: int) -> list[str]:
+    return list(db.scalars(select(SiteBlock.site).where(SiteBlock.user_id == uid).order_by(SiteBlock.site)))
+
+
+@router.get("/users/{uid}/sites")
+def sites_get(uid: int, actor: Actor = Depends(need("users.view"))):
+    get_user(actor.db, uid)
+    return {"apps": [{"site": k, "name": n} for k, (n, _) in sites.APPS.items()], "blocked": _blocked(actor.db, uid)}
+
+
+@router.put("/users/{uid}/sites")
+def sites_set(uid: int, b: SitesIn, actor: Actor = Depends(need("users.block"))):
+    db, u = actor.db, get_user(actor.db, uid, lock=True)
+    was, now = set(_blocked(db, uid)), set(b.sites)
+    db.query(SiteBlock).filter(SiteBlock.user_id == uid, SiteBlock.site.in_(was - now)).delete()
+    db.add_all(SiteBlock(user_id=uid, site=x) for x in now - was)
+    if was != now:
+        actor.log("Changed blocked sites", u.username, blocked=sorted(now - was), allowed=sorted(was - now))
+    db.commit()
+    return {"blocked": b.sites}
 
 
 # ---- Devices ----

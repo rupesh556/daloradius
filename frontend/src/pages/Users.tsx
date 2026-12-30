@@ -118,12 +118,32 @@ export function Details({ id, pane }: { id: number; pane?: boolean }) {
         <button className="x" aria-label={`Remove ${v.mac}`} onClick={() => ask({ title: "Remove this device?", text: `${v.mac} can no longer connect.`, button: "Remove device", run: () => act(del(`/devices/${v.id}`), "Device removed") })}>×</button></>}</div>)}
     {!u.devices.length && <p className="s">No device, so this user cannot connect.</p>}
     {can("devices.edit") && u.devices.length < u.device_limit && <button className="btn" style={{ marginTop: 10 }} onClick={() => drawer(<DeviceForm owner={u} />)}>Add device</button>}
+    <h2 style={{ margin: "28px 0 8px" }}>Blocked sites</h2>
+    {u.blocked_sites.length ? <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{u.blocked_sites.map((x) => <span className="tag no" key={x}>{x}</span>)}</div> : <p className="s">None. This user can open every site.</p>}
+    {can("users.block") && <button className="btn" style={{ marginTop: 10 }} onClick={() => drawer(<Sites u={u} />)}>Change blocked sites</button>}
     <h2 style={{ margin: "28px 0 12px" }}>Last 7 days (GB)</h2><Bars days={u.history} />
     <h2 style={{ margin: "28px 0 4px" }}>Last logins</h2>
     {u.logins.map((l, i) => <div className="li" key={i}><div>{when(l.at)}<small className="mac">{l.mac}</small></div><Tag s={l.ok ? "accepted" : l.reason} tone={l.ok ? "ok" : "no"} /></div>)}
     {!u.logins.length && <p className="s">Never logged in.</p>}
     {can("users.delete") && <div className="ft" style={{ marginTop: 32 }}><button className="btn d" onClick={() => ask({ title: `Remove ${u.full_name}?`, text: "Their Wi-Fi stops now and the account goes away. Past usage and logs stay in reports.", button: "Remove user", run: async () => { const r = await del<{ warning: string }>(`/users/${id}`); drawer(null); refresh(); toast(r.warning || `${u.full_name} removed`); } })}>Remove user</button></div>}
   </>}</Load>;
+}
+
+/** Tick the apps this user may not open, or type any other site. Nothing changes until Save. */
+function Sites({ u }: { u: User }) {
+  const { drawer, refresh, toast } = useShell(), { err, busy, save, clear } = useSave();
+  const d = useData<{ apps: { site: string; name: string }[]; blocked: string[] }>(`/users/${u.id}/sites`);
+  const [picked, setPicked] = useState<string[] | null>(null), [more, setMore] = useState("");
+  const on = picked ?? d.data?.blocked ?? [], apps = d.data?.apps ?? [], others = on.filter((x) => !apps.some((a) => a.site === x));
+  const flip = (x: string) => setPicked(on.includes(x) ? on.filter((y) => y !== x) : [...on, x]);
+  const back = () => drawer(<Details id={u.id} />);
+  const typed = more.split(/[\s,]+/).filter(Boolean);
+  const go = (e: FormEvent) => { e.preventDefault(); void save(async () => { await put(`/users/${u.id}/sites`, { sites: [...on, ...typed] }); refresh(); back(); toast("Saved. It works in about a minute. Close the app on the phone and open it again."); }); };
+  return <><DrawerHead><h2>Blocked sites</h2></DrawerHead><p style={{ marginBottom: 14 }}>Ticked apps do not open for {u.full_name} on the office Wi-Fi. Other users are not affected.</p>
+    <Load q={d}>{() => <form onSubmit={go}>{err._ && <div className="er2" role="alert">{err._}</div>}
+      {[...apps, ...others.map((x) => ({ site: x, name: x }))].map((a) => <label key={a.site} className="ck"><input type="checkbox" checked={on.includes(a.site)} onChange={() => flip(a.site)} />{a.name}</label>)}
+      <div style={{ height: 16 }} /><Field label="Other sites (optional)" err={err.sites}><input className="in" value={more} onChange={(e) => { setMore(e.target.value); clear("sites"); }} placeholder="example.com" autoCapitalize="none" autoCorrect="off" spellCheck={false} /></Field>
+      <div className="ft"><button className="btn p" disabled={busy}>Save</button><button type="button" className="btn" onClick={back}>Cancel</button></div></form>}</Load></>;
 }
 
 /** Easy to read out and type on a phone: small letters and numbers, without look-alikes such as l and 1. */

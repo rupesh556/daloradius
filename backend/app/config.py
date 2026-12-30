@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     radius_status_secret: str = ""
     radius_status_from: str = "127.0.0.1"
 
+    # Site blocking: the address our DNS server answers on, and the DNS servers it asks.
+    dns_listen: str = ""
+    dns_port: int = 53
+    dns_upstream: str = ""
+
     org_timezone: str = "Asia/Kolkata"
     cookie_secure: bool = True
     session_hours: int = 10

@@ -50,6 +50,7 @@ export interface User {
   online: boolean; devices: Device[]; warning?: string;
 }
 export interface UserDetail extends User {
+  blocked_sites: string[];
   history: { day: string; bytes: number }[];
   logins: { at: string; ok: boolean; reason: string; mac: string }[];
 }

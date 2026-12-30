@@ -473,3 +473,23 @@ def test_user_filters_and_counts(db, make):
     assert get(status="offline") == {a.username} and get(status="online") == set()
     assert get(status="blocked") == {b.username} and get(department="Design") == {c.username}
     assert {"name": "Design", "count": 1} in n["departments"]
+
+
+def test_blocked_sites_are_per_user(admin, make, db):
+    a, b = make(), make("neha.verma", "A4:5E:60:0D:AF:77")
+    put = lambda *s: admin.put(f"{V}/users/{a.id}/sites", json={"sites": list(s)})
+    assert put("https://m.youtube.com/watch?v=1", "WWW.Example.com", "googlevideo.com").json() == {
+        "blocked": ["example.com", "youtube.com"]}
+    assert put("youtube.com", "example.com").status_code == 200
+    assert admin.get(f"{V}/users/{a.id}").json()["blocked_sites"] == ["example.com", "YouTube"]
+    assert admin.get(f"{V}/users/{b.id}").json()["blocked_sites"] == []
+    x = admin.get(f"{V}/users/{a.id}/sites").json()
+    assert x["blocked"] == ["example.com", "youtube.com"] and {"site": "youtube.com", "name": "YouTube"} in x["apps"]
+    for bad in ("not a site", "com", "co.in", "10.0.0.1", "a..b", "x" * 300 + ".com"):
+        r = put(bad)
+        assert r.status_code == 422 and "sites" in r.json()["detail"], bad
+    assert put("youtube.com").status_code == 200  # nothing above was saved
+    log = db.scalars(select(AuditLog).where(AuditLog.action == "Changed blocked sites").order_by(AuditLog.id)).all()
+    assert log[-1].detail == {"blocked": [], "allowed": ["example.com"]}
+    assert sign_in(db, "readonly").put(f"{V}/users/{a.id}/sites", json={"sites": []}).status_code == 403
+    assert admin.delete(f"{V}/users/{a.id}").status_code == 200

@@ -9,7 +9,7 @@ from cryptography import x509
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
-from . import policy, sessions
+from . import policy, sessions, sites
 from .audit import alert
 from .config import settings
 from .db import engine
@@ -87,7 +87,7 @@ def certificate(db: Session) -> str | None:
 
 def health(db: Session, radius: list[tuple[str, str, int, str]] = ()) -> None:
     db.execute(text("select 1"))
-    names = {"Database", "Background worker", certificate(db)} | {r[0] for r in radius}
+    names = {"Database", "Background worker", sites.SERVICE, certificate(db)} | {r[0] for r in radius}
     _set(db, "Database", "healthy", "Users, MACs and usage")
     for name, host, port, secret in radius:
         ok = radius_ping(host, port, secret)
