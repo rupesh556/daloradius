@@ -95,3 +95,14 @@ approvals. "Tested" means on a development machine, not on the office network.
 - Every item in the lab checklist in `deploy/README.md`.
 - Which machine becomes the second server.
 - Written notice to users that connections and data used are recorded.
+
+## Future tasks
+
+Put off by the owner. Do not build them until asked.
+
+- **PostgreSQL on a separate server** (added 2026-12-30). If the Wi-Fi Manager server
+  crashes, a new one with the old `config` folder would join the same database, with
+  nothing lost. Needed: let `install.sh` use a database on another machine instead of
+  installing its own; let `recover.sh server` bring back only the settings, because
+  today it replaces that database with the older copy in the recovery file; an
+  encrypted connection; and a backup of the database server itself.
