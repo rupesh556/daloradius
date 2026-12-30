@@ -30,7 +30,7 @@ An update never touches these:
 | `/var/lib/wifi-manager` | Backups, and events waiting for the database |
 | PostgreSQL | Users, devices, sessions and logs |
 | `/etc/apache2/sites-available/wifi-manager.conf` | Panel's web address and allowed networks |
-| `/etc/systemd/system/wifi-*.service` | How Ubuntu starts the four services |
+| `/etc/systemd/system/wifi-manager.service` | How Ubuntu starts the software |
 
 Then make the first Admin account. It asks for a password, and the first sign-in
 sets up 2FA:
@@ -114,7 +114,7 @@ System health, Site blocking tells what is wrong if a blocked site still opens:
 
 | It shows | Meaning |
 |---|---|
-| Unknown | The service is not running: `journalctl -u wifi-dns -n 20` |
+| Unknown | This part is not running: `journalctl -u wifi-manager -n 50` |
 | No lookups from the Wi-Fi | Aruba rule 1, the server's firewall, or a private DNS on the phone |
 | Lookups from unknown addresses only | Aruba sends them with its own address, or accounting is off, so the server cannot tell who is asking |
 | Lookups from connected users | This part works. Close the app on the phone and open it again |
@@ -149,7 +149,7 @@ sudo -u postgres createuser --replication --pwprompt wifi_replica
   ```
 - In `/opt/wifi-manager/config/env`, set
   `RADIUS_SERVERS="RADIUS server 1=127.0.0.1:1812,RADIUS server 2=192.168.1.22:1812"`
-  and restart `wifi-worker`.
+  and restart `wifi-manager`.
 
 On the second server, install PostgreSQL 16, stop it, empty its data folder and
 copy the database:
@@ -184,16 +184,20 @@ during that time.
   panel does not show them. Only an upgrade that changes the database keeps an
   encrypted, checked copy first, in `/var/lib/wifi-manager/backups` (the last 14).
   It opens only with this server's own settings file. To go back to one, stop
-  `wifi-panel`, `wifi-worker` and `wifi-radius`, run `app.cli restore FILE --into wifi`
-  like `create-admin` above, and start them again.
+  `wifi-manager`, run `app.cli restore FILE --into wifi`
+  like `create-admin` above, and start it again.
 - **Admin lost the phone and recovery codes:** `app.cli reset-2fa USERNAME`, run
   like `create-admin` above.
 - **Renew the Wi-Fi certificate:** it lasts a little over two years, and the panel
   warns 60 days before. Phones that have the installed certificate need no change.
   ```bash
-  sudo /opt/wifi-manager/deploy/make-certs.sh /opt/wifi-manager/config/radius wifi.office.local renew && sudo systemctl restart wifi-radius
+  sudo /opt/wifi-manager/deploy/make-certs.sh /opt/wifi-manager/config/radius wifi.office.local renew && sudo systemctl restart wifi-manager
   ```
-- **Logs:** `journalctl -u wifi-panel -u wifi-worker -u wifi-radius -u wifi-dns`
+- **One service:** everything runs as `wifi-manager`. Use `systemctl status`, `restart` or
+  `stop` with that name. Inside it are four parts: panel, worker, RADIUS login and DNS
+  for site blocking. If one fails, only that one is started again. Apache2 and PostgreSQL
+  are Ubuntu's own services.
+- **Logs:** `journalctl -u wifi-manager`
 
 ## New server after a crash
 

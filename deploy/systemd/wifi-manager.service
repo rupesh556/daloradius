@@ -1,5 +1,5 @@
 [Unit]
-Description=Wi-Fi Manager alerts and backups
+Description=Wi-Fi Manager (panel, background worker, RADIUS login and site blocking)
 After=network-online.target postgresql.service
 Wants=network-online.target
 
@@ -7,9 +7,10 @@ Wants=network-online.target
 User=wifi-manager
 WorkingDirectory=/opt/wifi-manager/backend
 EnvironmentFile=/opt/wifi-manager/config/env
-ExecStart=/opt/wifi-manager/venv/bin/python -m app.worker
+ExecStart=/opt/wifi-manager/venv/bin/python -m app.run
 Restart=always
 RestartSec=3
+TimeoutStopSec=20
 StateDirectory=wifi-manager
 StateDirectoryMode=0700
 UMask=0077
@@ -20,6 +21,8 @@ PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes
 ProtectControlGroups=yes
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 
 [Install]
 WantedBy=multi-user.target

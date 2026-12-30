@@ -59,6 +59,10 @@ choice, 2026-12-25).
 All code runs from one folder, `/opt/wifi-manager`, with the settings and keys in its
 `config` folder, which git ignores (the owner's choice, 2026-12-30).
 
+The software is one Ubuntu service, `wifi-manager` (the owner's choice, 2026-12-30). Its parts
+stay separate processes inside it (`backend/app/run.py`), so a fault in the panel does not stop
+Wi-Fi login. Apache2 and PostgreSQL stay Ubuntu's own services.
+
 ## Network facts
 
 - Access points: AP-225, version 6.5.4.10 (from the spec).

@@ -1,14 +1,17 @@
 import asyncio
 import hashlib
+import os
 import socket
 import struct
+import sys
 import threading
+import time
 from datetime import timedelta
 
 import pytest
 from sqlalchemy import select
 
-from app import policy, sessions, sites, worker
+from app import policy, run, sessions, sites, worker
 from app.integrations.aruba import coa
 from app.models import Alert, Device, LoginEvent, ServiceStatus, SiteBlock, UsageDaily, User, Voucher, WifiSession
 from app.radius import decide
@@ -312,3 +315,31 @@ def test_quiet_aruba_has_no_label(db, make, nas):
     db.add(LoginEvent(username="rahul.sharma", nas_ip="127.0.0.1", ok=True, at=utcnow() - timedelta(minutes=10)))
     db.commit()
     assert shown() == "degraded"  # someone is on, but Aruba does not report them
+
+
+# ---- The one service ----
+
+def test_only_the_failed_part_starts_again(tmp_path, monkeypatch):
+    monkeypatch.setattr(run, "AGAIN", 0.2)
+    line = "import os,sys,time; open(sys.argv[1],'a').write(str(os.getpid())+chr(10)); time.sleep(float(sys.argv[2]))"
+    cmd = lambda f, s: [sys.executable, "-c", line, str(tmp_path / f), str(s)]
+    stop = threading.Event()
+    t = threading.Thread(target=run.run, args=({"good": cmd("good", 60), "bad": cmd("bad", 0)}, stop))
+    t.start()
+    time.sleep(3)
+    stop.set()
+    t.join(10)
+    good, bad = ((tmp_path / f).read_text().split() for f in ("good", "bad"))
+    assert not t.is_alive() and len(good) == 1 and len(bad) > 1
+    with pytest.raises(ProcessLookupError):  # stopping the service stops every part
+        os.kill(int(good[0]), 0)
+
+
+def test_parts_of_this_machine(monkeypatch):
+    s = run.settings()
+    assert list(run.chosen()) == ["panel", "worker", "radius"]  # no DNS address set
+    monkeypatch.setattr(s, "dns_listen", "10.0.0.1")
+    monkeypatch.setattr(s, "dns_upstream", "10.0.0.2")
+    assert list(run.chosen()) == ["panel", "worker", "radius", "dns"]
+    monkeypatch.setattr(s, "parts", "radius")
+    assert list(run.chosen()) == ["radius"]

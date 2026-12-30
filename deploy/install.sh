@@ -55,7 +55,6 @@ if [[ ! -e $etc/env ]]; then
 fi
 set -a; . "$etc/env"; set +a
 
-units=()
 if [[ $role == main ]]; then
 	# The password comes from the settings file, so installing again with the same settings works too.
 	db=$(sed -E 's|^[^:]+://wifi:([0-9a-f]+)@.*|\1|' <<< "$DATABASE_URL")
@@ -83,7 +82,6 @@ if [[ $role == main ]]; then
 	sed -i "s|$was/|$etc/|g" /etc/apache2/sites-available/wifi-manager.conf
 	a2enmod -q ssl headers proxy proxy_http; a2dissite -q 000-default || true; a2dismod -q -f status autoindex; a2disconf -q serve-cgi-bin javascript-common 2>/dev/null || true; a2ensite -q wifi-manager
 	apache2ctl configtest; systemctl enable --now apache2; systemctl reload apache2
-	units+=(wifi-panel wifi-worker)
 fi
 if [[ $role == main || $role == radius2 ]]; then
 	c=$etc/radius; install -d -m 750 -g wifi-manager "$c"
@@ -94,7 +92,6 @@ if [[ $role == main || $role == radius2 ]]; then
 	if systemctl cat freeradius &>/dev/null; then systemctl disable -q --now freeradius; fi
 	if [[ -e /etc/systemd/system/wifi-radius-api.service ]]; then systemctl disable -q --now wifi-radius-api; fi
 	rm -f /etc/systemd/system/wifi-radius-api.service /etc/systemd/system/freeradius.service.d/wifi-manager.conf "$etc/radius.env"
-	units+=(wifi-radius)
 fi
 if [[ $role == main ]]; then
 	# Site blocking replaces the older wifi-gateway service, which held the same port.
@@ -108,16 +105,23 @@ if [[ $role == main ]]; then
 	if [[ -n $ip && -n $up ]]; then
 		sed -i '/^\(DNS_LISTEN\|DNS_UPSTREAM\)=/d' "$etc/env"
 		printf 'DNS_LISTEN=%s\nDNS_UPSTREAM=%s\n' "$ip" "$up" >> "$etc/env"
-		units+=(wifi-dns)
 		echo "Site blocking answers DNS on $ip and asks $up"
 	else
 		echo "Site blocking is not started: this server's address or its DNS was not found."
 		echo "Run: sudo WM_IP=ADDRESS WM_DNS=ADDRESS $app/deploy/install.sh main"
 	fi
 fi
-for u in "${units[@]}"; do cp "$app/deploy/systemd/$u.service" /etc/systemd/system/; done
+sed -i '/^PARTS=/d' "$etc/env"
+[[ $role == main ]] || echo "PARTS=radius" >> "$etc/env"
+# One service runs everything. Earlier versions had one for each part, and those would hold the same ports.
+cp "$app/deploy/systemd/wifi-manager.service" /etc/systemd/system/
+for u in wifi-panel wifi-worker wifi-radius wifi-dns; do
+	[[ -e /etc/systemd/system/$u.service ]] || continue
+	systemctl disable -q --now "$u" || true
+	rm -f "/etc/systemd/system/$u.service"
+done
 systemctl daemon-reload
-systemctl enable -q "${units[@]}"; systemctl restart "${units[@]}"
+systemctl enable -q wifi-manager; systemctl restart wifi-manager
 [[ ! -e $was/env ]] || { rm -rf "$was"; echo "Settings, keys and certificates are now in $etc"; }
 if [[ -n ${moved:-} && -d $app/.git ]]; then
 	echo "All the code is now in $app. The folder $moved is no longer used."
