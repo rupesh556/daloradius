@@ -38,7 +38,6 @@ class Settings(BaseSettings):
 
     backup_dir: str = "/var/lib/wifi-manager/backups"
     backup_passphrase: str = ""
-    backup_hour: int = 2
     backup_keep: int = 14
     usage_keep_days: int = 180
 

@@ -27,7 +27,7 @@ An update never touches these:
 | Place | Holds |
 |---|---|
 | `/opt/wifi-manager/config` | Settings, keys and certificates. Secret, and ignored by git |
-| `/var/lib/wifi-manager` | Nightly backups, and events waiting for the database |
+| `/var/lib/wifi-manager` | Backups, and events waiting for the database |
 | PostgreSQL | Users, devices, sessions and logs |
 | `/etc/apache2/sites-available/wifi-manager.conf` | Panel's web address and allowed networks |
 | `/etc/systemd/system/wifi-*.service` | How Ubuntu starts the three services |
@@ -139,8 +139,10 @@ during that time.
   database has to change, a checked backup is made first. A read-only
   deploy key (GitHub: repository Settings, Deploy keys) lets the server pull while
   the repository stays private.
-- **Backups:** made every night, encrypted, and proven by restoring into a test
-  database. Copy `/var/lib/wifi-manager/backups` to another machine.
+- **Backups:** none is made automatically (the owner's choice, 2026-12-30). Make one
+  with the button in System health; an upgrade that changes the database and
+  `recover.sh save` also make one. Each is encrypted, and proven by restoring it into
+  a test database. The last 14 are kept in `/var/lib/wifi-manager/backups`.
 - **Go back to an earlier backup on this server:**
   ```bash
   sudo /opt/wifi-manager/deploy/recover.sh data /var/lib/wifi-manager/backups/FILE
@@ -158,7 +160,8 @@ during that time.
 
 The repository holds the program, not the office's data. The recovery file holds
 the rest: settings and keys, certificates and the whole database, locked with a
-password you choose. Make a new one after every settings change, and copy it to
+password you choose. Make a new one after every settings
+change and after adding users, because no backup is made automatically, and copy it to
 another computer or a pen drive:
 
 ```bash
@@ -175,7 +178,7 @@ server" above), copy the file to the server, then:
 sudo /opt/wifi-manager/deploy/recover.sh server ~/wifi-recovery.gpg
 ```
 
-If you also saved a newer nightly backup, bring it in afterwards with
+If you also saved a newer backup, bring it in afterwards with
 `recover.sh data FILE`. Give the new server the **old server's IP address** and
 Aruba needs no change. With another address, change it in Aruba's RADIUS server
 settings. Phones need no change either way.

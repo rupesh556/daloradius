@@ -422,6 +422,20 @@ def test_old_health_is_not_shown_as_healthy(db, admin):
     assert set(names().values()) == {"unknown"}
 
 
+def test_no_automatic_backup(db, monkeypatch):
+    """The owner turned the nightly backup off: the worker never makes one, and that is not a fault."""
+    from app import worker
+    from app.models import Backup, ServiceStatus
+
+    def stop(_):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(worker.time, "sleep", stop)
+    with pytest.raises(KeyboardInterrupt):
+        worker.main()
+    assert db.scalar(select(Backup)) is None
+    assert db.get(ServiceStatus, "Backup").status == "healthy"
+
+
 def test_failed_backup_leaves_no_half_file(db, monkeypatch, tmp_path):
     monkeypatch.setattr(settings(), "backup_dir", str(tmp_path))
     monkeypatch.setattr(backup, "dump", lambda p: (p.write_bytes(b"half"), 1 / 0))

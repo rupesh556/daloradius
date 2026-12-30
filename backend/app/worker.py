@@ -1,4 +1,4 @@
-"""Background work: end sessions that are no longer allowed, alerts, health checks, backups, clean-up."""
+"""Background work: end sessions that are no longer allowed, alerts, health checks, clean-up."""
 import logging
 import socket
 import time
@@ -9,7 +9,7 @@ from cryptography import x509
 from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
-from . import backup, policy, sessions
+from . import policy, sessions
 from .audit import alert
 from .config import settings
 from .db import engine
@@ -103,10 +103,11 @@ def health(db: Session, radius: list[tuple[str, str, int, str]] = ()) -> None:
         _set(db, f"Aruba: {n.name}"[:80], "healthy" if fresh else "degraded",
              "Sending session reports" if fresh else "No session reports in the last 20 minutes")
     b = db.scalar(select(Backup).order_by(Backup.id.desc()).limit(1))
-    good = b and b.verified and b.at > now - timedelta(hours=26)
-    _set(db, "Backup", "healthy" if good else "degraded", "Last backup restored and checked" if good else
-         (b.detail if b else "No backup yet"))
-    _set(db, "Background worker", "healthy", "Expiry, alerts and backups")
+    # Nobody makes one every night: only the panel's button, an upgrade or a recovery file does.
+    _set(db, "Backup", "degraded" if b and not b.verified else "healthy",
+         "No automatic backup. " + ("None made yet" if not b else f"Last one: {local_day(b.at):%d %b %Y}" if b.verified
+                                    else f"The last one failed: {b.detail}"))
+    _set(db, "Background worker", "healthy", "Expiry and alerts")
     db.execute(delete(ServiceStatus).where(ServiceStatus.name.not_in(names - {None})))  # an access point was removed
     db.commit()
 
@@ -144,13 +145,6 @@ def clean(db: Session) -> None:
     db.commit()
 
 
-def due_backup(db: Session) -> bool:
-    now = utcnow().astimezone(settings().tz)
-    last = db.scalar(select(func.max(Backup.at)))
-    return (bool(settings().backup_passphrase) and now.hour >= settings().backup_hour  # later too, if the server was off then
-            and (not last or last.astimezone(settings().tz).date() < now.date()))
-
-
 def radius_servers() -> list[tuple[str, str, int, str]]:
     """RADIUS_SERVERS="RADIUS server 1=10.0.0.5:1812,RADIUS server 2=10.0.0.6:1812" """
     import os
@@ -177,13 +171,6 @@ def main() -> None:
                     job(db)
             except Exception:
                 logger.exception("A background job failed")
-        try:
-            with Session(engine()) as db:
-                due = due_backup(db)
-            if due:
-                logger.info("Backup %s", "done" if backup.run() else "failed")
-        except Exception:
-            logger.exception("Backup check failed")
         tick += 1
         time.sleep(30)
 

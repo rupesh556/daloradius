@@ -2,7 +2,7 @@
 # Bring the whole system back on a new server. Run as root from /opt/wifi-manager.
 #   deploy/recover.sh save FILE      make the recovery file: settings, keys, certificates and database
 #   deploy/recover.sh server FILE    build a new, empty server from it
-#   deploy/recover.sh data BACKUP    replace the data on this server with a nightly backup
+#   deploy/recover.sh data BACKUP    replace the data on this server with a backup
 set -euo pipefail
 umask 077
 what=${1:-}; file=${2:-}

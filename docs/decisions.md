@@ -90,6 +90,8 @@ approvals. "Tested" means on a development machine, not on the office network.
 | 6 | Reports and alerts | Automatic tests. Alerts show in the panel only; alert emails were removed at the owner's request on 2026-12-30 |
 | 8 | Backup, security and load | Backup restored and checked; server rebuilt from a recovery file; 300 logins, 25 at once, in about 6 seconds |
 
+The owner turned off the automatic nightly backup on 2026-12-30.
+
 ## Still open
 
 - Security type and RADIUS settings of the current office network.
