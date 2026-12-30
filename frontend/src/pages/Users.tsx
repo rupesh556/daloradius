@@ -119,7 +119,7 @@ export function Details({ id, pane }: { id: number; pane?: boolean }) {
     {!u.devices.length && <p className="s">No device, so this user cannot connect.</p>}
     {can("devices.edit") && u.devices.length < u.device_limit && <button className="btn" style={{ marginTop: 10 }} onClick={() => drawer(<DeviceForm owner={u} />)}>Add device</button>}
     <h2 style={{ margin: "28px 0 8px" }}>Blocked sites</h2>
-    {u.blocked_sites.length ? <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{u.blocked_sites.map((x) => <span className="tag no" key={x}>{x}</span>)}</div> : <p className="s">None. This user can open every site.</p>}
+    {u.blocked_sites?.length ? <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{u.blocked_sites.map((x) => <span className="tag no" key={x}>{x}</span>)}</div> : <p className="s">None. This user can open every site.</p>}
     {can("users.block") && <button className="btn" style={{ marginTop: 10 }} onClick={() => drawer(<Sites u={u} />)}>Change blocked sites</button>}
     <h2 style={{ margin: "28px 0 12px" }}>Last 7 days (GB)</h2><Bars days={u.history} />
     <h2 style={{ margin: "28px 0 4px" }}>Last logins</h2>

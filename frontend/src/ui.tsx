@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, useId, type ComponentProps } from "react";
+import { Component, createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, useId, type ComponentProps } from "react";
 import { ApiError, get, type Errors } from "./api";
 
 const ICONS: Record<string, string> = {
@@ -135,6 +135,16 @@ export type Layout = "split" | "table";
 export const getLayout = (): Layout => { try { return localStorage.getItem("users-layout") === "table" ? "table" : "split"; } catch { return "split"; } };
 export const setLayout = (l: Layout) => { try { localStorage.setItem("users-layout", l); return true; } catch { return false; } };
 
+/** If one page fails, the menu and the other pages stay usable instead of the whole screen going blank. */
+export class Guard extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    return this.state.failed ? <div className="em" role="alert"><p style={{ marginBottom: 14 }}>This page could not be shown. If the software was just updated, the update may not have finished. Run it again on the server, then reload.</p>
+      <button className="btn" onClick={() => location.reload()}>Reload</button></div> : this.props.children;
+  }
+}
+
 // ---- Drawer, confirm, toast ----
 interface Ask { title: string; text: string; button: string; run: () => Promise<unknown> }
 interface Shell { toast: (t: string) => void; ask: (a: Ask) => void; drawer: (n: ReactNode | null) => void; can: (p: string) => boolean; refresh: () => void; version: number }
@@ -163,7 +173,7 @@ export function Provider({ permissions, children }: { permissions: string[]; chi
   return (
     <Ctx.Provider value={{ toast, ask: setAsk, drawer: setD, can: (p) => permissions.includes(p), refresh: () => setV((v) => v + 1), version }}>
       {children}
-      {d && <Dialog className="dw" label="Details" onClose={() => setD(null)}>{d}</Dialog>}
+      {d && <Dialog className="dw" label="Details" onClose={() => setD(null)}><Guard>{d}</Guard></Dialog>}
       {a && <Dialog className="cf" label={a.title} onClose={() => setAsk(null)}>
         <h2>{a.title}</h2><p style={{ marginTop: 8, color: "var(--mut)" }}>{a.text}</p>
         <div className="ft"><button className="btn dd" onClick={go} disabled={busy}>{a.button}</button><button className="btn" onClick={() => setAsk(null)}>Cancel</button></div>

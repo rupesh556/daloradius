@@ -4,6 +4,7 @@
 #   deploy/install.sh radius2   RADIUS server 2 (copy config/env and the certificates first)
 # Safe to run again. To upgrade, use deploy/update.sh
 set -euo pipefail
+trap 'echo; echo "STOPPED BEFORE THE END (line $LINENO). The panel may not work properly until this is finished. Run the same command again. If it stops again, keep the lines above."' ERR
 umask 022
 role=${1:-}; name=${WM_NAME:-wifi.office.local}
 [[ $role =~ ^(main|radius2)$ ]] || { sed -n '3,5p' "$0"; exit 1; }

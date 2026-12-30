@@ -8,7 +8,7 @@ import { Mine } from "./pages/Mine";
 import { Alerts, Audit, Reports, StaffPage, System } from "./pages/System";
 import { Settings } from "./pages/Settings";
 import { VoucherForm, Vouchers } from "./pages/Vouchers";
-import { Icon, Load, Provider, useData, useShell, when } from "./ui";
+import { Guard, Icon, Load, Provider, useData, useShell, when } from "./ui";
 
 export const Logo = () => (
   <div className="logo"><svg viewBox="0 0 34 34" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true">
@@ -88,7 +88,7 @@ function Panel({ me, signOut }: { me: Me; signOut: () => void }) {
           : page[0] === "help" ? can("help.edit") && <button className="btn p" onClick={() => drawer(<NoteForm />)}><Icon n="plus" />Add note</button>
           : page[0] === "users" && can("users.edit") && <button className="btn p" onClick={() => drawer(<UserForm />)}><Icon n="plus" />Add user</button>}
         <button className="btn out" onClick={signOut}>Sign out</button></header>
-        <main key={page[0]}>{page[3]()}</main></div>
+        <main key={page[0]}><Guard>{page[3]()}</Guard></main></div>
     </div>
   );
 }
