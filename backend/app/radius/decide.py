@@ -186,7 +186,7 @@ def refuse(username: str, mac: str, nas: str, why: str = "") -> None:
 
 def unknown_access_point(ip: str) -> None:
     _alert("unknown-nas", f"A login request came from {ip}, which is not in the access point list. "
-                          "If it is yours, add it in System health.")
+                          "If it is yours, add it in Settings.")
 
 
 def _alert(key: str, message: str) -> None:

@@ -5,8 +5,7 @@ import { Gate } from "./pages/Gate";
 import { Help, NoteForm } from "./pages/Help";
 import { Overview, Sessions } from "./pages/Live";
 import { Mine } from "./pages/Mine";
-import { Alerts, Audit, Reports, StaffPage, System } from "./pages/System";
-import { Settings } from "./pages/Settings";
+import { Alerts, Audit, Reports, Settings } from "./pages/System";
 import { VoucherForm, Vouchers } from "./pages/Vouchers";
 import { Guard, Icon, Load, Provider, useData, useShell, when } from "./ui";
 
@@ -20,16 +19,16 @@ const PAGES: [string, string, string, () => React.ReactNode][] = [
   ["sessions", "Live sessions", "sessions.view", () => <Sessions />],
   ["vouchers", "Guest vouchers", "vouchers.view", () => <Vouchers />], ["reports", "Reports", "reports.export", () => <Reports />],
   ["alerts", "Alerts", "alerts.view", () => <Alerts />], ["audit", "Audit log", "audit.view", () => <Audit />],
-  ["help", "Help desk", "help.view", () => <Help />], ["system", "System health", "system.view", () => <System />], ["staff", "Panel accounts", "staff.manage", () => <StaffPage />],
-  ["settings", "Settings", "users.view", () => <Settings />],
+  ["help", "Help desk", "help.view", () => <Help />], ["settings", "Settings", "system.view", () => <Settings />],
 ];
-const GROUPS: [string, string[]][] = [["Daily", ["overview", "users", "sessions", "vouchers"]], ["Records", ["reports", "alerts", "audit"]], ["Support", ["help", "system", "staff", "settings"]]];
+const GROUPS: [string, string[]][] = [["Daily", ["overview", "users", "sessions", "vouchers"]], ["Records", ["reports", "alerts", "audit"]], ["Support", ["help", "settings"]]];
 const ROLE: Record<string, string> = { admin: "Admin", operator: "Operator", readonly: "Read-only" };
 
 const useHash = () => {
   const [h, set] = useState(location.hash.slice(1));
   useEffect(() => { const f = () => { set(location.hash.slice(1)); scrollTo(0, 0); }; addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
-  return h.split("/")[0];
+  const id = h.split("/")[0];
+  return id === "system" || id === "staff" ? "settings" : id;  // their earlier addresses
 };
 
 /** The search in the Overview header. Enter opens the Users page with this text. */

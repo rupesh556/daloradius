@@ -57,7 +57,7 @@ sudo bash -c 'set -a; . /opt/wifi-manager/config/env; cd /opt/wifi-manager/backe
 **Not tested on the real AP-225 yet.** The names below may differ in 6.5.4.10.
 Take a config backup first and work after office hours.
 
-1. In the panel, open System health and add the virtual controller's IP address
+1. In the panel, open Settings and add the virtual controller's IP address
    with a long shared secret. The RADIUS server uses it within a few seconds.
 2. In Aruba Instant, add the server as an external RADIUS server: authentication
    port 1812, accounting port 1813, the same shared secret, and RFC 3576
@@ -110,7 +110,7 @@ work, Aruba must send the Wi-Fi's DNS lookups to this server:
 
 4. Turn Private DNS off on the test phone, and mobile data and VPN too. Reconnect it.
 
-System health, Site blocking tells what is wrong if a blocked site still opens:
+Settings, Site blocking tells what is wrong if a blocked site still opens:
 
 | It shows | Meaning |
 |---|---|

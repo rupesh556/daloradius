@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { del, download, post, put, type Device, type Session, type User, type UserDetail } from "../api";
-import { Bars, DrawerHead, Empty, Field, Load, Secret, Table, Tag, Who, day, getLayout, since, size, useData, useLate, useSave, useShell, useWide, when, PasswordField } from "../ui";
+import { Bars, DrawerHead, Empty, Field, Load, Secret, Tag, Who, day, since, size, useData, useLate, useSave, useShell, useWide, when, PasswordField } from "../ui";
 
 const SIZE = 50;
 
@@ -43,28 +43,17 @@ const Shown = ({ u }: { u: User }) => <Tag s={u.status !== "active" ? u.status :
 export function Users() {
   const [q, setQ] = useState(() => { try { return decodeURIComponent(location.hash.split("/").slice(1).join("/")); } catch { return ""; } });
   const [st, setSt] = useState(""), [dep, setDep] = useState(""), [page, setPage] = useState(1), [sel, setSel] = useState<number | null>(null), late = useLate(q);
-  const { can, drawer, version } = useShell(), table = getLayout() === "table", wide = useWide(1100), roomy = useWide(1500);
+  const { can, drawer, version } = useShell(), split = useWide(1100);
   const d = useData<{ total: number; items: User[] }>(`/users?${new URLSearchParams({ q: late, status: st, department: dep, page: String(page), size: String(SIZE) })}`, 60_000);
   const n = useData<Counts>("/users/counts", 60_000);
   useEffect(() => { if (version) { void d.reload(); void n.reload(); } }, [version]);
-  const pass = can("users.password"), side = table && wide, split = !table && wide;
   const filter = (set: (v: string) => void) => (v: string) => { set(v); setPage(1); };
   const empty = late || st || dep ? "Nothing matches. Clear the search or change the filter." : "No users yet. Add the first one, or import a list from Excel.";
   const open = (u: User) => split ? setSel(u.id) : drawer(<Details id={u.id} />);
-  const count = (id: string) => (id ? n.data?.status[id] : n.data?.total) ?? "";
   const bar = <div className="bar"><Search v={q} set={filter(setQ)} label="Search name, MAC, department or team" />
-    {!side && <><select className="in" aria-label="Status" value={st} onChange={(e) => filter(setSt)(e.target.value)}>{STATUS.map(([v, t]) => <option key={v} value={v}>{v ? t : "All statuses"}</option>)}</select>
-      <select className="in" aria-label="Department" value={dep} onChange={(e) => filter(setDep)(e.target.value)}><option value="">All departments</option>{n.data?.departments.map((x) => <option key={x.name}>{x.name}</option>)}</select></>}
+    <select className="in" aria-label="Status" value={st} onChange={(e) => filter(setSt)(e.target.value)}>{STATUS.map(([v, t]) => <option key={v} value={v}>{v ? t : "All statuses"}</option>)}</select>
+      <select className="in" aria-label="Department" value={dep} onChange={(e) => filter(setDep)(e.target.value)}><option value="">All departments</option>{n.data?.departments.map((x) => <option key={x.name}>{x.name}</option>)}</select>
     {can("reports.export") && <button className="btn" onClick={() => drawer(<Excel />)}>{can("users.import") ? "Import / Export Excel" : "Export to Excel"}</button>}</div>;
-  if (table) return <div className={side ? "w fl" : "w"}>
-    {side && <div className="fs" role="group" aria-label="Filters"><h3>Status</h3>{STATUS.map(([v, t]) => <button key={v} aria-pressed={st === v} onClick={() => filter(setSt)(v)}><span>{t}</span>{count(v)}</button>)}
-      <h3>Department</h3>{n.data?.departments.map((x) => <button key={x.name} aria-pressed={dep === x.name} onClick={() => filter(setDep)(dep === x.name ? "" : x.name)}><span>{x.name}</span>{x.count}</button>)}</div>}
-    <div>{bar}<Load q={d}>{(x) => <><div className="tight"><Table head={["Full name", "Team", "Department", "MAC address", "Used today", "Status", ...(pass ? ["Password"] : []), ...(roomy ? ["Expiry"] : []), ""]} empty={empty}
-      rows={x.items.map((u) => ({ key: u.id, cells: [<button className="lk" onClick={() => open(u)}><b>{u.full_name}</b><small className="s" style={{ display: "block" }}>{u.username}</small></button>, u.team || "Not set", u.department,
-        <span className="mac">{u.devices[0]?.mac ?? "None"}{u.devices.length > 1 && ` +${u.devices.length - 1}`}</span>, <span className="mac">{size(u.used_today)}</span>,
-        <Shown u={u} />, ...(pass ? [<Secret id={u.id} name={u.full_name} />] : []), ...(roomy ? [<span className="mac">{u.expires_on ? day(u.expires_on) : "None"}</span>] : []),
-        <button className="btn" onClick={() => open(u)}>{can("users.edit") ? "Manage" : "View"}</button>] }))} /></div>
-      <Pager page={page} total={x.total} set={setPage} /></>}</Load></div></div>;
   return <div className="w">{bar}<Load q={d}>{(x) => {
     if (!x.items.length) return <Empty>{empty}</Empty>;
     const on = x.items.find((u) => u.id === sel) ?? x.items[0];

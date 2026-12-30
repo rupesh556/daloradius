@@ -34,10 +34,11 @@ export function Alerts() {
 
 interface Nas { id: number; name: string; ip: string; coa_port: number; last_seen_at: string | null }
 interface Sys { services: { name: string; status: string; detail: string; checked_at: string }[]; timezone: string; }
-export function System() {
+/** The Settings page: who may open the panel, how the system is doing, and the Aruba access points. */
+export function Settings() {
   const d = useData<Sys>("/system", 20_000), nas = useData<Nas[]>("/nas"), { can, drawer, toast, version, ask, refresh } = useShell();
   useEffect(() => { if (version) { void nas.reload(); void d.reload(); } }, [version]);
-  return <div className="w"><Load q={d}>{(x) => <>{!x.services.length && <div className="nt">Nothing has been checked yet. It checks everything every minute.</div>}
+  return <div className="w">{can("staff.manage") && <Accounts />}<h2 className={can("staff.manage") ? "sec" : ""} style={{ marginBottom: 14 }}>System health</h2><Load q={d}>{(x) => <>{!x.services.length && <div className="nt">Nothing has been checked yet. It checks everything every minute.</div>}
     <div className="cd">{x.services.map((s) => <div className="c" key={s.name}><div className="hd" style={{ margin: 0 }}><h3>{s.name}</h3>{s.status && <Tag s={s.status} />}</div><p className="s">{s.detail}</p><p className="s">Checked {when(s.checked_at).toLowerCase()}</p></div>)}</div>
     <div className="hd sec" style={{ alignItems: "center" }}><h2>Aruba access points</h2>{can("settings.manage") && <button className="btn" onClick={() => drawer(<NasForm />)}>Add access point</button>}</div>
     <Load q={nas}>{(l) => <Table head={["Name", "Address", "Disconnect port", "Last report", ""]} empty="None yet. Add the Instant virtual controller here, and logins from it are answered a few seconds later."
@@ -59,10 +60,10 @@ function NasForm({ n }: { n?: Nas }) {
 
 interface Acc { id: number; username: string; full_name: string; role: string; disabled: boolean; totp_on: boolean }
 const ROLES = [["admin", "Admin", "Everything, including panel accounts"], ["operator", "Operator", "Users, devices, passwords, sessions and vouchers"], ["readonly", "Read-only", "Can look and download reports, but change nothing"]];
-export function StaffPage() {
+function Accounts() {
   const d = useData<Acc[]>("/auth/staff"), { drawer, version } = useShell();
   useEffect(() => { if (version) void d.reload(); }, [version]);
-  return <div className="w"><div className="hd" style={{ alignItems: "center" }}><p className="s">Give each person their own account, so the audit log shows who did what.</p><button className="btn" onClick={() => drawer(<StaffForm />)}>Add panel account</button></div>
+  return <div><div className="hd" style={{ alignItems: "center" }}><div><h2>Panel accounts</h2><p className="s">Give each person their own account, so the audit log shows who did what.</p></div><button className="btn" onClick={() => drawer(<StaffForm />)}>Add panel account</button></div>
     <Load q={d}>{(l) => <Table head={["Name", "Role", "2FA", "Status", ""]} empty="" rows={l.map((a) => ({ key: a.id, cells: [<div><b>{a.full_name}</b><small className="s" style={{ display: "block" }}>{a.username}</small></div>, ROLES.find((r) => r[0] === a.role)?.[1], a.totp_on ? "On" : "Set up at next sign-in", <Tag s={a.disabled ? "Disabled" : "Active"} />, <button className="btn" onClick={() => drawer(<StaffForm a={a} />)}>Manage</button>] }))} />}</Load></div>;
 }
 
