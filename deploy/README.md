@@ -82,10 +82,10 @@ not validate".
 - [ ] Right username, password and MAC connect
 - [ ] Wrong password, and the right password on another phone, are refused
 - [ ] The MAC reaches the panel correctly (Users, Manage, Last seen)
-- [ ] Live sessions shows the phone, and its data grows
+- [ ] The Overview shows the phone under On Wi-Fi now, and its data grows
 - [ ] Disconnect in the panel really disconnects the phone
 - [ ] Blocking a user disconnects them and keeps them out
-- [ ] The phone's IP address appears in Live sessions
+- [ ] The phone's IP address appears there too
 - [ ] Android, iPhone and Windows all connect
 
 ### Blocking sites

@@ -8,7 +8,7 @@ from sqlalchemy.orm import selectinload
 
 from .. import policy, sessions
 from ..deps import ROLES, Actor, need
-from ..models import Device, LoginEvent, ServiceStatus, UsageDaily, User, Voucher, WifiSession
+from ..models import Device, LoginEvent, UsageDaily, User, Voucher, WifiSession
 from ..security import decrypt, encrypt, random_code
 from ..util import day_start, local_day, utcnow
 from .users import today_usage
@@ -139,6 +139,4 @@ def overview(actor: Actor = Depends(need("usage.view"))):
             "guests_active": sum(k == "guest" and s == "active" for k, s in st),
             "days": [{"day": d, "bytes": int(per.get(d, 0))} for d in (since + timedelta(days=i) for i in range(7))],
             "top": [{"id": u.id, "full_name": u.full_name, "bytes": int(b)} for u, b in top],
-            "refused": [{"username": f.username, "reason": f.reason, "at": f.at} for f in fails],
-            "services": [{"name": x.name, "status": x.shown} for x in
-                         db.scalars(select(ServiceStatus).order_by(ServiceStatus.name))]}
+            "refused": [{"username": f.username, "reason": f.reason, "at": f.at} for f in fails]}

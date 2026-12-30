@@ -402,7 +402,7 @@ def test_old_health_is_not_shown_as_healthy(db, admin):
     worker.health(db)
     admin.delete(f"{V}/nas/{nid}")
     worker.health(db)
-    names = lambda: {s["name"]: s["status"] for s in admin.get(f"{V}/overview").json()["services"]}
+    names = lambda: {s["name"]: s["status"] for s in admin.get(f"{V}/system").json()["services"]}
     assert "Aruba: Old" not in names() and names()["Database"] == "healthy"
     db.query(ServiceStatus).update({"checked_at": utcnow() - timedelta(hours=1)})
     db.commit()
@@ -460,3 +460,16 @@ def test_blocked_sites_are_per_user(admin, make, db):
     assert log[-1].detail == {"blocked": [], "allowed": ["example.com"]}
     assert sign_in(db, "readonly").put(f"{V}/users/{a.id}/sites", json={"sites": []}).status_code == 403
     assert admin.delete(f"{V}/users/{a.id}").status_code == 200
+
+
+def test_login_list(db, make):
+    u = make()
+    for i in range(3):
+        db.add(LoginEvent(username=u.username, user_id=u.id, mac="A4:5E:60:12:8B:3F", ok=True))
+    db.add(LoginEvent(username="stranger", mac="A4:5E:60:00:00:01", ok=False, reason="Username not found"))
+    db.commit()
+    look = sign_in(db, "readonly")
+    get = lambda **p: look.get(f"{V}/logins", params=p).json()
+    assert len(get()) == 4 and get()[0]["reason"] == "Username not found" and get()[1]["name"] == u.full_name
+    assert len(get(q="accepted")) == 3 and len(get(q="not found")) == 1 and len(get(q="a45e6012")) == 3
+    assert len(get(size=2)) == 2 and len(get(before=get(size=2)[-1]["id"])) == 2 and get(q="%") == []

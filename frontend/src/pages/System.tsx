@@ -16,17 +16,43 @@ export function Reports() {
     <div className="cd">{REPORTS.filter((r) => r[0] !== "audit" || can("audit.view")).map(([id, t, s]) => <div className="c" key={id}><h3>{t}</h3><p className="s" style={{ margin: "4px 0 16px" }}>{s}</p><div className="ft" style={{ margin: 0 }}>{[["csv", "CSV"], ["xlsx", "Excel"], ["pdf", "PDF"]].map(([f, n]) => <button key={f} className="btn" disabled={!!busy} onClick={() => void go(id, f)}>{n}</button>)}</div></div>)}</div></div>;
 }
 
-interface Entry { id: number; at: string; actor: string; role: string; action: string; target: string; ok: boolean; ip: string }
-export function Audit() {
-  const [q, setQ] = useState(""), late = useLate(q), d = useData<Entry[]>(`/audit?q=${encodeURIComponent(late)}`), [more, setMore] = useState<Entry[]>([]), [end, setEnd] = useState(false), { toast } = useShell();
-  useEffect(() => { setMore([]); setEnd(false); }, [late]);
-  return <div className="w"><p className="s" style={{ marginBottom: 14 }}>Nobody can change or delete these lines from the panel.</p><div className="bar"><Search v={q} set={setQ} label="Search person, action or username" /></div>
-    <Load q={d}>{(l) => { const all = [...l, ...more]; return <><Table head={["Who", "Action", "On", "Result", "Time"]} empty={late ? "Nothing matches. Clear the search." : "No activity yet."}
-      rows={all.map((x) => ({ key: x.id, cells: [<div><b>{x.actor || "Unknown"}</b><small className="s" style={{ display: "block" }}>{x.ip}</small></div>, x.action, x.target, <Tag s={x.ok ? "Done" : "Failed"} tone={x.ok ? "" : "no"} />, when(x.at)] }))} />
-      {all.length >= 100 && !end && <div className="pg"><button className="btn" onClick={() => void get<Entry[]>(`/audit?q=${encodeURIComponent(late)}&before=${all[all.length - 1].id}`).then((r) => { setMore([...more, ...r]); setEnd(r.length < 100); }, (e) => toast(e.message))}>Show older</button></div>}</>; }}</Load></div>;
+const TABS: [string, string, string][] = [["alerts", "Alerts", "alerts.view"], ["logins", "Wi-Fi logins", "users.view"], ["audit", "Audit log", "audit.view"]];
+const tabNow = () => { const [a, b] = location.hash.slice(1).split("/"); return a === "audit" ? a : b; };
+
+/** Everything that happened: alerts, Wi-Fi logins, and what the staff changed. */
+export function Activity() {
+  const { can } = useShell(), [t, set] = useState(tabNow), tabs = TABS.filter((x) => can(x[2])), on = tabs.find((x) => x[0] === t) ?? tabs[0];
+  useEffect(() => { const f = () => set(tabNow()); addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
+  return <><nav className="tabs" aria-label="Activity">{tabs.map(([id, name]) => <a key={id} href={`#activity/${id}`} aria-current={id === on[0] ? "page" : undefined}>{name}</a>)}</nav>
+    {on[0] === "alerts" ? <Alerts /> : on[0] === "logins" ? <Logins /> : <Audit />}</>;
 }
 
-export function Alerts() {
+/** A list that is searched on the server and read 100 lines at a time. */
+function useLines<T extends { id: number }>(path: string) {
+  const [q, setQ] = useState(""), late = useLate(q), url = `${path}?q=${encodeURIComponent(late)}`, d = useData<T[]>(url), [more, setMore] = useState<T[]>([]), [end, setEnd] = useState(false), { toast } = useShell();
+  useEffect(() => { setMore([]); setEnd(false); }, [late]);
+  const older = (all: T[]) => void get<T[]>(`${url}&before=${all[all.length - 1].id}`).then((r) => { setMore([...more, ...r]); setEnd(r.length < 100); }, (e) => toast(e.message));
+  return { d, more, search: (label: string) => <div className="bar"><Search v={q} set={setQ} label={label} /></div>, empty: (t: string) => late ? "Nothing matches. Clear the search." : t,
+    next: (all: T[]) => all.length >= 100 && !end && <div className="pg"><button className="btn" onClick={() => older(all)}>Show older</button></div> };
+}
+
+interface Login { id: number; at: string; username: string; name: string; mac: string; ok: boolean; reason: string }
+function Logins() {
+  const x = useLines<Login>("/logins");
+  return <div className="w"><p className="s" style={{ marginBottom: 14 }}>Every time a phone tried to connect, and why it was refused.</p>{x.search("Search name, username, MAC or reason")}
+    <Load q={x.d}>{(l) => { const all = [...l, ...x.more]; return <><Table head={["User", "MAC address", "Result", "Time"]} empty={x.empty("No Wi-Fi logins yet.")}
+      rows={all.map((e) => ({ key: e.id, cells: [<div><b>{e.name || e.username || "No username"}</b>{e.name && <small className="s" style={{ display: "block" }}>{e.username}</small>}</div>, <span className="mac">{e.mac || "None"}</span>, <Tag s={e.ok ? "Accepted" : e.reason} tone={e.ok ? "ok" : "no"} />, when(e.at)] }))} />{x.next(all)}</>; }}</Load></div>;
+}
+
+interface Entry { id: number; at: string; actor: string; role: string; action: string; target: string; ok: boolean; ip: string }
+function Audit() {
+  const x = useLines<Entry>("/audit");
+  return <div className="w"><p className="s" style={{ marginBottom: 14 }}>What the staff did in the panel. Nobody can change or delete these lines from here.</p>{x.search("Search person, action or username")}
+    <Load q={x.d}>{(l) => { const all = [...l, ...x.more]; return <><Table head={["Who", "Action", "On", "Result", "Time"]} empty={x.empty("No activity yet.")}
+      rows={all.map((e) => ({ key: e.id, cells: [<div><b>{e.actor || "Unknown"}</b><small className="s" style={{ display: "block" }}>{e.ip}</small></div>, e.action, e.target, <Tag s={e.ok ? "Done" : "Failed"} tone={e.ok ? "" : "no"} />, when(e.at)] }))} />{x.next(all)}</>; }}</Load></div>;
+}
+
+function Alerts() {
   const d = useData<{ unread: number; items: { id: number; at: string; severity: string; message: string; read: boolean }[] }>("/alerts", 30_000), { can, refresh, toast } = useShell();
   return <div className="w"><Load q={d}>{(x) => x.items.length ? <>{x.unread > 0 && can("alerts.edit") && <div className="hd" style={{ alignItems: "center" }}><p>{x.unread} new</p><button className="btn" onClick={() => void post("/alerts/read").then(() => { void d.reload(); refresh(); }, (e) => toast(e.message))}>Mark all as read</button></div>}
     {x.items.map((a) => <div className="li" key={a.id}><div><b style={{ fontWeight: a.read ? 400 : 600 }}>{a.message}</b><small>{when(a.at)}</small></div><Tag s={a.severity} /></div>)}</> : <Empty>No alerts. You will see unknown devices, repeated wrong logins and service problems here.</Empty>}</Load></div>;

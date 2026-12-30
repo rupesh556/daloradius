@@ -12,7 +12,7 @@ from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import selectinload
 
 from .. import policy
@@ -40,6 +40,23 @@ def audit_list(actor: Actor = Depends(need("audit.view")), q: str = "", before: 
             q.lower(), autoescape=True))
     return [{"id": a.id, "at": a.at, "actor": a.actor, "role": a.role, "action": a.action, "target": a.target,
              "ok": a.ok, "ip": a.ip, "detail": a.detail} for a in actor.db.scalars(s)]
+
+
+@router.get("/logins", tags=["audit"])
+def login_list(actor: Actor = Depends(need("users.view")), q: str = "", before: int = 0,
+               size: int = Query(100, ge=1, le=500)):
+    s = select(LoginEvent, User.full_name).outerjoin(User, User.id == LoginEvent.user_id).order_by(
+        LoginEvent.id.desc()).limit(size)
+    if before:
+        s = s.where(LoginEvent.id < before)
+    if q := q.strip().lower():
+        result = case((LoginEvent.ok, "accepted"), else_=func.lower(LoginEvent.reason))
+        s = s.where(or_(*(func.lower(c).contains(q, autoescape=True) for c in (
+            LoginEvent.username, User.full_name, LoginEvent.mac)), result.contains(q, autoescape=True),
+            func.lower(func.replace(LoginEvent.mac, ":", "")).contains(q.replace(":", "").replace("-", "") or q,
+                                                                    autoescape=True)))
+    return [{"id": e.id, "at": e.at, "username": e.username, "name": name or "", "mac": e.mac, "ok": e.ok,
+             "reason": e.reason} for e, name in actor.db.execute(s)]
 
 
 @router.get("/alerts", tags=["alerts"])

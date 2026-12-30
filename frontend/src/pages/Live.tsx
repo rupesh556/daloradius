@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { post, type Session } from "../api";
 import { Bars, Load, Meter, Table, Tag, Who, clock, since, size, useData, useShell } from "../ui";
-import { Details, Search } from "./Users";
+import { Details } from "./Users";
 
 interface Point { at: string; online: number }
 interface Over {
   at: string; online: number; users: number; points: Point[]; used_today: number; devices: number; blocked_or_expired: number; guests_active: number;
   days: { day: string; bytes: number }[]; top: { id: number; full_name: string; bytes: number }[];
-  refused: { username: string; reason: string; at: string }[]; services: { name: string; status: string }[];
+  refused: { username: string; reason: string; at: string }[];
 }
 
 function Plot({ pts }: { pts: Point[] }) {
@@ -30,33 +30,24 @@ export function Overview() {
   const q = useData<Over>("/overview", 30_000), { can, version } = useShell();
   useEffect(() => { if (version) void q.reload(); }, [version]);
   return <Load q={q}>{(o) => <div className="w">
-    <div className="kp"><a href="#sessions"><b>{o.online}</b><span>Online now, of {o.users} users</span></a><a href="#reports"><b>{size(o.used_today)}</b><span>Data used today</span></a><a href="#users"><b>{o.devices}</b><span>Devices allowed</span></a><a href="#users"><b>{o.blocked_or_expired}</b><span>Blocked or expired</span></a><a href="#vouchers"><b>{o.guests_active}</b><span>Guests active</span></a></div>
+    <div className="kp"><div><b>{o.online}</b><span>Online now, of {o.users} users</span></div><a href="#reports"><b>{size(o.used_today)}</b><span>Data used today</span></a><a href="#users"><b>{o.devices}</b><span>Devices allowed</span></a><a href="#users"><b>{o.blocked_or_expired}</b><span>Blocked or expired</span></a><a href="#vouchers"><b>{o.guests_active}</b><span>Guests active</span></a></div>
     <div className="g"><div>
-      {can("sessions.view") && <section className="c"><div className="hd"><h2>On Wi-Fi now</h2><a href="#sessions">All live sessions</a></div><Online max={6} /></section>}
+      {can("sessions.view") && <section className="c"><div className="hd"><h2>On Wi-Fi now</h2></div><div className="now"><Online /></div></section>}
       <section className="c"><div className="hd"><h2>Data used in the last 7 days (GB)</h2></div><Bars days={o.days} /></section></div>
       <div><section className="c"><div className="hd"><h2>People online today</h2></div><Plot pts={o.points} /></section>
       <section className="c"><div className="hd"><h2>Refused logins today</h2></div>{o.refused.map((f, i) => <div className="li" key={i}><div><b>{f.username || "No username"}</b><small>{clock(f.at)}</small></div><Tag s={f.reason} tone="no" /></div>)}{!o.refused.length && <p className="s">None today.</p>}</section>
-      <section className="c"><div className="hd"><h2>Most data today</h2></div>{o.top.map((t) => <div className="row" key={t.id}><b>{t.full_name}</b><span>{size(t.bytes)}</span><Meter part={t.bytes / Math.max(1, o.top[0].bytes)} /></div>)}{!o.top.length && <p className="s">No data used yet today.</p>}</section>
-      <section className="c"><div className="hd"><h2>System health</h2>{can("system.view") && <a href="#settings">Details</a>}</div>{o.services.map((s) => <div className="li" key={s.name}><div>{s.name}</div>{s.status && <Tag s={s.status} />}</div>)}{!o.services.length && <p className="s">Nothing has been checked yet.</p>}</section></div></div>
+      <section className="c"><div className="hd"><h2>Most data today</h2></div>{o.top.map((t) => <div className="row" key={t.id}><b>{t.full_name}</b><span>{size(t.bytes)}</span><Meter part={t.bytes / Math.max(1, o.top[0].bytes)} /></div>)}{!o.top.length && <p className="s">No data used yet today.</p>}</section></div></div>
   </div>}</Load>;
 }
 
-/** The people on the Wi-Fi now, on the Live sessions page and, shorter, on the Overview. */
-function Online({ q = "", max }: { q?: string; max?: number }) {
+/** Everyone on the Wi-Fi now, guests too. The list refreshes by itself. */
+function Online() {
   const { can, ask, toast, drawer, refresh, version } = useShell();
   const d = useData<{ items: Session[]; at: string }>("/sessions", 10_000);
   useEffect(() => { if (version) void d.reload(); }, [version]);
-  const hit = (s: Session) => `${s.full_name} ${s.username} ${s.mac} ${s.mac.replaceAll(":", "")}`.toLowerCase().includes(q.trim().toLowerCase());
   const drop = (s: Session) => ask({ title: `Disconnect ${s.full_name}?`, text: "Their Wi-Fi stops now. They can connect again unless you block the account.", button: "Disconnect", run: async () => { await post(`/sessions/${s.id}/disconnect`); refresh(); toast(`${s.full_name} disconnected`); } });
-  return <Load q={d}>{(x) => <Table head={["User", ...(max ? [] : ["MAC address"]), "Connected for", "Used today", ""]} empty={q ? "Nothing matches. Clear the search." : "Nobody is on the Wi-Fi right now."}
-    rows={x.items.filter(hit).slice(0, max).map((s) => ({ key: s.id, cells: [<Who name={s.full_name} sub={s.guest ? `${s.username}, guest` : s.username} onClick={s.guest || !s.user_id ? undefined : () => drawer(<Details id={s.user_id} />)} />,
-      ...(max ? [] : [<span className="mac">{s.mac}</span>]),
+  return <Load q={d}>{(x) => <Table head={["User", "Connected for", "Used today", ""]} empty="Nobody is on the Wi-Fi right now."
+    rows={x.items.map((s) => ({ key: s.id, cells: [<Who name={s.full_name} sub={`${s.guest ? "Guest" : s.username}, ${s.mac}`} onClick={s.guest || !s.user_id ? undefined : () => drawer(<Details id={s.user_id} />)} />,
       <div><span className="mac">{since(s.started_at)}</span><small className="s" style={{ display: "block" }}>{s.stale ? `No report since ${clock(s.updated_at)}` : s.ap || s.ip}</small></div>, <span className="mac">{size(s.used_today)}</span>,
       can("sessions.disconnect") ? <button className="btn d" onClick={() => drop(s)}>Disconnect</button> : null] }))} />}</Load>;
-}
-
-export function Sessions() {
-  const [q, setQ] = useState("");
-  return <div className="w"><p className="s" style={{ marginBottom: 14 }}>Who is on the office Wi-Fi now. The list refreshes by itself.</p>
-    <div className="bar"><Search v={q} set={setQ} label="Search user or MAC" /></div><Online q={q} /></div>;
 }

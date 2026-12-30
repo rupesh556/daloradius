@@ -3,9 +3,9 @@ import { get, post, setSignedOut, type Me } from "./api";
 import { Search, Users, UserForm } from "./pages/Users";
 import { Gate } from "./pages/Gate";
 import { Help, NoteForm } from "./pages/Help";
-import { Overview, Sessions } from "./pages/Live";
+import { Overview } from "./pages/Live";
 import { Mine } from "./pages/Mine";
-import { Alerts, Audit, Reports, Settings } from "./pages/System";
+import { Activity, Reports, Settings } from "./pages/System";
 import { VoucherForm, Vouchers } from "./pages/Vouchers";
 import { Guard, Icon, Load, Provider, useData, useShell, when } from "./ui";
 
@@ -16,19 +16,19 @@ export const Logo = () => (
 
 const PAGES: [string, string, string, () => React.ReactNode][] = [
   ["overview", "Overview", "usage.view", () => <Overview />], ["users", "Users", "users.view", () => <Users />],
-  ["sessions", "Live sessions", "sessions.view", () => <Sessions />],
   ["vouchers", "Guest vouchers", "vouchers.view", () => <Vouchers />], ["reports", "Reports", "reports.export", () => <Reports />],
-  ["alerts", "Alerts", "alerts.view", () => <Alerts />], ["audit", "Audit log", "audit.view", () => <Audit />],
+  ["activity", "Activity", "alerts.view", () => <Activity />],
   ["help", "Help desk", "help.view", () => <Help />], ["settings", "Settings", "system.view", () => <Settings />],
 ];
-const GROUPS: [string, string[]][] = [["Daily", ["overview", "users", "sessions", "vouchers"]], ["Records", ["reports", "alerts", "audit"]], ["Support", ["help", "settings"]]];
+const GROUPS: [string, string[]][] = [["Daily", ["overview", "users", "vouchers"]], ["Records", ["reports", "activity"]], ["Support", ["help", "settings"]]];
 const ROLE: Record<string, string> = { admin: "Admin", operator: "Operator", readonly: "Read-only" };
 
 const useHash = () => {
   const [h, set] = useState(location.hash.slice(1));
   useEffect(() => { const f = () => { set(location.hash.slice(1)); scrollTo(0, 0); }; addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
   const id = h.split("/")[0];
-  return id === "system" || id === "staff" ? "settings" : id;  // their earlier addresses
+  // Earlier addresses of pages that moved.
+  return ({ system: "settings", staff: "settings", alerts: "activity", audit: "activity", sessions: "overview" } as Record<string, string>)[id] ?? id;
 };
 
 /** The search in the Overview header. Enter opens the Users page with this text. */
@@ -55,15 +55,15 @@ function Bell({ q }: { q: ReturnType<typeof useData<{ unread: number; items: Ale
       <div className="hd" style={{ alignItems: "center", margin: 0 }}><h2>Alerts</h2>{n > 0 && can("alerts.edit") && <button className="btn" onClick={read}>Mark all as read</button>}</div>
       {items.slice(0, 5).map((a) => <div className={a.read ? "li" : "li new"} key={a.id}><div><span>{a.message}</span><small>{when(a.at)}</small></div></div>)}
       {!items.length && <p className="s" style={{ margin: "12px 0" }}>No alerts yet.</p>}
-      <a className="btn" href="#alerts" onClick={() => box.current?.hidePopover()}>See all alerts</a></div></>;
+      <a className="btn" href="#activity" onClick={() => box.current?.hidePopover()}>See all alerts</a></div></>;
 }
 
 function Panel({ me, signOut }: { me: Me; signOut: () => void }) {
   const { can, drawer, version } = useShell();
   const hash = useHash(), list = PAGES.filter((p) => can(p[2])), page = list.find((p) => p[0] === hash) ?? list[0];
-  const alerts = useData<{ unread: number; items: Alert[] }>("/alerts", 30_000), live = useData<{ items: unknown[] }>("/sessions", 30_000);
+  const alerts = useData<{ unread: number; items: Alert[] }>("/alerts", 30_000);
   useEffect(() => { document.title = page[1] + " - Wi-Fi Manager"; drawer(null); }, [page[0]]);
-  useEffect(() => { if (version) { void alerts.reload(); void live.reload(); } }, [version]);
+  useEffect(() => { if (version) void alerts.reload(); }, [version]);
   useEffect(() => {  // the pages refresh themselves, so the server alone cannot tell that nobody is there
     let last = Date.now();
     const seen = () => { last = Date.now(); }, on = ["pointerdown", "keydown", "wheel", "touchstart"];
@@ -71,13 +71,13 @@ function Panel({ me, signOut }: { me: Me; signOut: () => void }) {
     const i = setInterval(() => { if (Date.now() - last > 30 * 60_000) signOut(); }, 15_000);
     return () => { clearInterval(i); on.forEach((e) => removeEventListener(e, seen)); };
   }, []);
-  const badge: Record<string, number | undefined> = { alerts: alerts.data?.unread, sessions: live.data?.items.length };
+  const badge: Record<string, number | undefined> = { activity: alerts.data?.unread };
   return (
     <div className="app">
       <aside><Logo />
         <nav aria-label="Main">{GROUPS.map(([g, ids]) => ({ g, in: list.filter((p) => ids.includes(p[0])) })).filter((x) => x.in.length).map((x) => <div role="group" aria-label={x.g} key={x.g}><h2>{x.g}</h2>{x.in.map(([id, name]) => (
           <a key={id} href={"#" + id} className={id === page[0] ? "on" : ""} aria-current={id === page[0] ? "page" : undefined}>
-            <Icon n={id} />{name}{badge[id] ? <b className={id === "alerts" ? "r" : ""}>{badge[id]}</b> : null}</a>))}</div>)}</nav>
+            <Icon n={id} />{name}{badge[id] ? <b className="r">{badge[id]}</b> : null}</a>))}</div>)}</nav>
         <div className="side">Signed in as<br /><b style={{ color: "#fff" }}>{me.name}</b>, {ROLE[me.role]}<br /><button onClick={signOut}>Sign out</button></div>
       </aside>
       <div><header><h1>{page[1]}</h1>

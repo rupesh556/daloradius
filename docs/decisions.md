@@ -120,7 +120,8 @@ Panel design (the owner, 2026-12-30): dark menu in three groups with orange as t
 accent. The Users page is a list with the details beside it. The owner tried
 a table with filters as well and dropped it the same day.
 The Settings page holds what was on the Panel accounts and System health pages, which are
-gone from the menu. No day and night
+gone from the menu. The Activity page joins Alerts, Wi-Fi logins and the Audit log. Live
+sessions is gone too: the Overview lists everyone on the Wi-Fi. No day and night
 switch: the panel follows the computer's own light or dark setting.
 
 No command to reset a forgotten Admin password (the owner, 2026-12-30): another Admin
