@@ -4,6 +4,7 @@ The parts are separate processes on purpose: if one fails, only that one is star
 goes on while the panel is down.
 """
 import logging
+import os
 import shutil
 import signal
 import subprocess
@@ -36,6 +37,14 @@ def chosen() -> dict[str, list[str]]:
     return {x: PARTS[x] if x == "dns" else drop + PARTS[x] for x in names}
 
 
+def _sweep(p: subprocess.Popen) -> None:
+    """End what a stopped part left behind, or its helpers would keep the network port and it could not start again."""
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+
+
 def run(parts: dict[str, list[str]], stop: threading.Event) -> None:
     live: dict[str, subprocess.Popen] = {}
     due = dict.fromkeys(parts, 0.0)
@@ -45,10 +54,11 @@ def run(parts: dict[str, list[str]], stop: threading.Event) -> None:
                 p = live.get(name)
                 if p and p.poll() is not None:
                     logger.error("The %s part stopped (code %s). Starting it again", name, p.returncode)
+                    _sweep(p)
                     del live[name]
                     due[name] = time.monotonic() + AGAIN
                 if name not in live and time.monotonic() >= due[name]:
-                    live[name] = subprocess.Popen(cmd)
+                    live[name] = subprocess.Popen(cmd, start_new_session=True)  # its own group, for _sweep
             stop.wait(0.5)
     finally:
         for p in live.values():
@@ -60,6 +70,7 @@ def run(parts: dict[str, list[str]], stop: threading.Event) -> None:
             except subprocess.TimeoutExpired:
                 p.kill()
                 p.wait()
+            _sweep(p)
 
 
 def main() -> None:

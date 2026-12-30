@@ -11,6 +11,8 @@ ExecStart=/opt/wifi-manager/venv/bin/python -m app.run
 Restart=always
 RestartSec=3
 TimeoutStopSec=20
+# If the memory runs out, only the part that used it stops, and Wi-Fi login goes on.
+OOMPolicy=continue
 StateDirectory=wifi-manager
 StateDirectoryMode=0700
 UMask=0077

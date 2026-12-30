@@ -6,6 +6,7 @@ import struct
 import sys
 import threading
 import time
+from pathlib import Path
 from datetime import timedelta
 
 import pytest
@@ -333,6 +334,22 @@ def test_only_the_failed_part_starts_again(tmp_path, monkeypatch):
     assert not t.is_alive() and len(good) == 1 and len(bad) > 1
     with pytest.raises(ProcessLookupError):  # stopping the service stops every part
         os.kill(int(good[0]), 0)
+
+
+def test_a_failed_part_leaves_nothing_behind(tmp_path, monkeypatch):
+    """The panel has helper processes. If they stay after a crash they hold port 8000, and it never starts again."""
+    monkeypatch.setattr(run, "AGAIN", 60)
+    line = ("import subprocess,sys; p = subprocess.Popen(['sleep', '60']); "
+            "open(sys.argv[1], 'w').write(str(p.pid)); sys.exit(1)")
+    stop = threading.Event()
+    t = threading.Thread(target=run.run, args=({"panel": [sys.executable, "-c", line, str(tmp_path / "f")]}, stop))
+    t.start()
+    time.sleep(2)
+    state = Path(f"/proc/{(tmp_path / 'f').read_text()}/stat")
+    left = state.exists() and state.read_text().split()[2] != "Z"
+    stop.set()
+    t.join(10)
+    assert not left
 
 
 def test_parts_of_this_machine(monkeypatch):
