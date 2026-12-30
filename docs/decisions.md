@@ -106,3 +106,6 @@ Put off by the owner. Do not build them until asked.
   installing its own; let `recover.sh server` bring back only the settings, because
   today it replaces that database with the older copy in the recovery file; an
   encrypted connection; and a backup of the database server itself.
+- **Command to reset a forgotten Admin password** (added 2026-12-30). Until then,
+  another Admin changes it on the Staff page, or `create-admin` on the server makes a
+  new Admin.
