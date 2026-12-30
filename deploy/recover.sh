@@ -1,5 +1,5 @@
 #!/bin/bash
-# Bring the whole system back on a new server. Run as root from the project folder.
+# Bring the whole system back on a new server. Run as root from /opt/wifi-manager.
 #   deploy/recover.sh save FILE      make the recovery file: settings, keys, certificates and database
 #   deploy/recover.sh server FILE    build a new, empty server from it
 #   deploy/recover.sh data BACKUP    replace the data on this server with a nightly backup
@@ -8,7 +8,7 @@ umask 077
 what=${1:-}; file=${2:-}
 [[ $what =~ ^(save|server|data)$ && $file ]] || { sed -n '3,5p' "$0"; exit 1; }
 [[ $EUID -eq 0 ]] || { echo "Run as root"; exit 1; }
-file=$(realpath "$file"); here=$(cd "$(dirname "$0")" && pwd); etc=/etc/wifi-manager; app=/opt/wifi-manager
+file=$(realpath "$file"); here=$(cd "$(dirname "$0")" && pwd); app=/opt/wifi-manager; etc=$app/config
 all=(wifi-panel wifi-worker wifi-radius)
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 
@@ -44,7 +44,7 @@ save)
 	install -m 600 "$t/out.gpg" "$file"; [[ -z ${SUDO_UID:-} ]] || chown "$SUDO_UID:$SUDO_GID" "$file"
 	echo "Saved and checked: $file. Copy it to another computer or a pen drive, and remember its password." ;;
 server)
-	[[ ! -e $etc/env ]] || { echo "This server is already set up ($etc/env exists). To replace only its data, use: $0 data BACKUP"; exit 1; }
+	[[ ! -e $etc/env && ! -e /etc/wifi-manager/env ]] || { echo "This server is already set up ($etc/env exists). To replace only its data, use: $0 data BACKUP"; exit 1; }
 	[[ -r $file ]] || { echo "Cannot read $file"; exit 1; }
 	command -v gpg >/dev/null || { apt-get update -q; apt-get install -y -q gnupg; }
 	ask "Password of the recovery file"

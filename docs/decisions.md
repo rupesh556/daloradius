@@ -41,6 +41,9 @@ Python (FastAPI), PostgreSQL, React with TypeScript, and Apache2 for the panel, 
 the office's own servers. The RADIUS server is our own, not FreeRADIUS (the owner's
 choice, 2026-12-25).
 
+All code runs from one folder, `/opt/wifi-manager`, with the settings and keys in its
+`config` folder, which git ignores (the owner's choice, 2026-12-30).
+
 ## Network facts
 
 - Access points: AP-225, version 6.5.4.10 (from the spec).

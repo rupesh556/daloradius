@@ -20,8 +20,8 @@ class Settings(BaseSettings):
     radius_listen: str = "0.0.0.0"
     radius_auth_port: int = 1812
     radius_acct_port: int = 1813
-    radius_cert: str = "/etc/wifi-manager/radius/wifi-server.pem"
-    radius_key: str = "/etc/wifi-manager/radius/wifi-server.key"
+    radius_cert: str = "/opt/wifi-manager/config/radius/wifi-server.pem"
+    radius_key: str = "/opt/wifi-manager/config/radius/wifi-server.key"
     # Lets the panel check that a RADIUS server answers, and the address it checks from.
     radius_status_secret: str = ""
     radius_status_from: str = "127.0.0.1"

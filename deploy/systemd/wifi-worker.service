@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 User=wifi-manager
 WorkingDirectory=/opt/wifi-manager/backend
-EnvironmentFile=/etc/wifi-manager/env
+EnvironmentFile=/opt/wifi-manager/config/env
 ExecStart=/opt/wifi-manager/venv/bin/python -m app.worker
 Restart=always
 RestartSec=3

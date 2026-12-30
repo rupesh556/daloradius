@@ -12,3 +12,6 @@ __pycache__/
 .venv/
 .pytest_cache/
 node_modules/
+/venv/
+# Settings, keys and certificates of this server
+/config/

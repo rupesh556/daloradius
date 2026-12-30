@@ -1,15 +1,19 @@
 #!/bin/bash
-# Ubuntu Server 24.04. Run as root from the project folder.
+# Ubuntu Server 24.04. Run as root. All the code lives in /opt/wifi-manager: clone it there.
 #   deploy/install.sh main      database, panel, worker and RADIUS server 1
-#   deploy/install.sh radius2   RADIUS server 2 (copy /etc/wifi-manager/env and the certificates first)
-# Safe to run again after "git pull" to upgrade.
+#   deploy/install.sh radius2   RADIUS server 2 (copy config/env and the certificates first)
+# Safe to run again. To upgrade, use deploy/update.sh
 set -euo pipefail
 umask 022
 role=${1:-}; name=${WM_NAME:-wifi.office.local}
 [[ $role =~ ^(main|radius2)$ ]] || { sed -n '3,5p' "$0"; exit 1; }
 . /etc/os-release; [[ $VERSION_ID == 24.04 ]] || { echo "This needs Ubuntu 24.04, but this is $PRETTY_NAME"; exit 1; }
 [[ $EUID -eq 0 ]] || { echo "Run as root"; exit 1; }
-src=$(cd "$(dirname "$0")/.." && pwd); app=/opt/wifi-manager; etc=/etc/wifi-manager
+src=$(cd "$(dirname "$0")/.." && pwd); app=/opt/wifi-manager; etc=$app/config; was=/etc/wifi-manager  # settings were in $was before
+if [[ $src != "$app" && -e $app/.git ]]; then
+	echo "The software lives in $app now, and this folder is not used. To update: sudo $app/deploy/update.sh"
+	exit 1
+fi
 export DEBIAN_FRONTEND=noninteractive
 
 # Earlier versions had site control. While Aruba still sends its DNS here, stopping it would cut off that Wi-Fi.
@@ -21,13 +25,28 @@ if [[ -e $old ]]; then
 	[[ ${yes:-} == YES ]] || { echo "Nothing was changed"; exit 1; }
 fi
 
-pk=(python3-venv openssl rsync)
+pk=(python3-venv openssl rsync git)
 [[ $role == main ]] && pk+=(postgresql apache2 gnupg fonts-dejavu-core fonts-noto-core)
 apt-get update -q; apt-get install -y -q "${pk[@]}"
 
 id wifi-manager &>/dev/null || useradd --system --home /var/lib/wifi-manager --shell /usr/sbin/nologin wifi-manager
-install -d -m 755 "$app"; install -d -m 750 -g wifi-manager "$etc"
-rsync -a --delete --chown=root:root --chmod=a+rX,go-w --exclude .git --exclude node_modules --exclude /venv --exclude .env "$src/" "$app/"
+install -d -m 755 "$app"
+if [[ $src != "$app" ]]; then  # started from another folder: move the code to its one place, with its link to GitHub
+	rsync -a --delete --chown=root:root --exclude /.git --exclude /.git.new --exclude node_modules --exclude /venv --exclude /config --exclude .env "$src/" "$app/"
+	if [[ -d $src/.git ]]; then
+		rsync -a --delete --chown=root:root "$src/.git/" "$app/.git.new/"
+		mv "$app/.git.new" "$app/.git"
+	fi
+	moved=$src; src=$app
+fi
+find "$app" -mindepth 1 -maxdepth 1 ! -name config -exec chown -R root:root {} +
+find "$app" -mindepth 1 -maxdepth 1 ! -name config ! -name .git ! -name venv -exec chmod -R a+rX,go-w {} +
+[[ ! -d $app/.git ]] || chmod 700 "$app/.git"
+if [[ -e $was/env ]]; then  # copied now, and removed at the end, when everything runs from the new place
+	rm -rf "$etc.new"; cp -a "$was" "$etc.new"; rm -rf "$etc"; mv "$etc.new" "$etc"
+	sed -i "s|$was/|$etc/|g" "$etc/env"
+fi
+install -d -m 750 -g wifi-manager "$etc"
 [[ -d $app/venv ]] || /usr/bin/python3 -m venv "$app/venv"
 "$app/venv/bin/pip" install -q -r "$app/backend/requirements.lock"
 
@@ -70,6 +89,7 @@ if [[ $role == main ]]; then
 	# Keep local changes to the site file (allowed networks, name) when upgrading.
 	[[ -e /etc/apache2/sites-available/wifi-manager.conf ]] || \
 		sed "s|wifi.office.local|$name|" "$app/deploy/apache2-wifi-manager.conf" > /etc/apache2/sites-available/wifi-manager.conf
+	sed -i "s|$was/|$etc/|g" /etc/apache2/sites-available/wifi-manager.conf
 	a2enmod -q ssl headers proxy proxy_http; a2dissite -q 000-default || true; a2dismod -q -f status autoindex; a2disconf -q serve-cgi-bin javascript-common 2>/dev/null || true; a2ensite -q wifi-manager
 	apache2ctl configtest; systemctl enable --now apache2; systemctl reload apache2
 	units+=(wifi-panel wifi-worker)
@@ -92,4 +112,8 @@ fi
 for u in "${units[@]}"; do cp "$app/deploy/systemd/$u.service" /etc/systemd/system/; done
 systemctl daemon-reload
 systemctl enable -q "${units[@]}"; systemctl restart "${units[@]}"
-echo "Done. Next steps are in deploy/README.md"
+[[ ! -e $was/env ]] || { rm -rf "$was"; echo "Settings, keys and certificates are now in $etc"; }
+if [[ -n ${moved:-} && -d $app/.git ]]; then
+	echo "All the code is now in $app. The folder $moved is no longer used."
+fi
+echo "Done. Next steps are in $app/deploy/README.md"

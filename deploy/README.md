@@ -12,24 +12,40 @@ office's working Wi-Fi until the lab checklist below has passed.
 
 ## 1. Main server
 
+All the code lives in one place, `/opt/wifi-manager`. It is downloaded there, runs
+from there and is updated there. The settings are in its `config` folder:
+
 ```bash
-sudo WM_NAME=wifi.office.local deploy/install.sh main
+sudo git clone https://github.com/rupesh556/daloradius.git /opt/wifi-manager
 ```
+```bash
+sudo WM_NAME=wifi.office.local /opt/wifi-manager/deploy/install.sh main
+```
+
+An update never touches these:
+
+| Place | Holds |
+|---|---|
+| `/opt/wifi-manager/config` | Settings, keys and certificates. Secret, and ignored by git |
+| `/var/lib/wifi-manager` | Nightly backups, and events waiting for the database |
+| PostgreSQL | Users, devices, sessions and logs |
+| `/etc/apache2/sites-available/wifi-manager.conf` | Panel's web address and allowed networks |
+| `/etc/systemd/system/wifi-*.service` | How Ubuntu starts the three services |
 
 Then make the first Admin account. It asks for a password, and the first sign-in
 sets up 2FA:
 
 ```bash
-sudo bash -c 'set -a; . /etc/wifi-manager/env; cd /opt/wifi-manager/backend && ../venv/bin/python -m app.cli create-admin rupesh --name "Office Admin"'
+sudo bash -c 'set -a; . /opt/wifi-manager/config/env; cd /opt/wifi-manager/backend && ../venv/bin/python -m app.cli create-admin rupesh --name "Office Admin"'
 ```
 
 - Point the name to the server in the office DNS, and edit the allowed networks
   in `/etc/apache2/sites-available/wifi-manager.conf`. Leave guest Wi-Fi out.
-- The panel certificate is self-signed. Replace `/etc/wifi-manager/tls/panel.*`
+- The panel certificate is self-signed. Replace `/opt/wifi-manager/config/tls/panel.*`
   with one that office computers trust.
 - **Make a recovery file** (see "New server after a crash" below), then delete
-  `/etc/wifi-manager/radius/wifi-ca.key` from the server. Phones need only
-  `/etc/wifi-manager/radius/wifi-ca.pem`.
+  `/opt/wifi-manager/config/radius/wifi-ca.key` from the server. Phones need only
+  `/opt/wifi-manager/config/radius/wifi-ca.pem`.
 - Close everything else with the firewall. Replace the network with the office's:
   ```bash
   sudo ufw allow OpenSSH && sudo ufw allow from 192.168.1.0/24 to any port 80,443 proto tcp && sudo ufw allow from 192.168.1.0/24 to any port 1812,1813 proto udp && sudo ufw enable
@@ -88,7 +104,7 @@ sudo -u postgres createuser --replication --pwprompt wifi_replica
   hostssl wifi        wifi         192.168.1.22/32 scram-sha-256
   hostssl replication wifi_replica 192.168.1.22/32 scram-sha-256
   ```
-- In `/etc/wifi-manager/env`, set
+- In `/opt/wifi-manager/config/env`, set
   `RADIUS_SERVERS="RADIUS server 1=127.0.0.1:1812,RADIUS server 2=192.168.1.22:1812"`
   and restart `wifi-worker`.
 
@@ -99,8 +115,8 @@ copy the database:
 sudo -u postgres pg_basebackup -h 192.168.1.21 -U wifi_replica -D /var/lib/postgresql/16/main -R -X stream -W
 ```
 
-Copy over `/etc/wifi-manager/env` and the files `wifi-server.key`,
-`wifi-server.pem` and `wifi-ca.pem` in `/etc/wifi-manager/radius`, to the same
+Copy over `/opt/wifi-manager/config/env` and the files `wifi-server.key`,
+`wifi-server.pem` and `wifi-ca.pem` in `/opt/wifi-manager/config/radius`, to the same
 places. In its `env`:
 
 - `DATABASE_URL`: the main server's address in place of `127.0.0.1`
@@ -108,13 +124,16 @@ places. In its `env`:
   reads its own copy
 - `RADIUS_STATUS_FROM`: the main server's address
 
-Then run `deploy/install.sh radius2`. If the main server stops, logins continue
+Then clone the code to `/opt/wifi-manager` as above and run
+`sudo /opt/wifi-manager/deploy/install.sh radius2`. If the main server stops, logins continue
 from the copy and records wait on disk until it is back. The panel does not work
 during that time.
 
 ## Daily work
 
-- **Upgrade:** `git pull`, then the same `install.sh` command again. If the
+- **Never delete `/opt/wifi-manager`** to install again: the keys in `config` go with
+  it, and without them saved Wi-Fi passwords cannot be read. Make a recovery file first.
+- **Upgrade:** `sudo /opt/wifi-manager/deploy/update.sh`. If the
   database has to change, a checked backup is made first. A read-only
   deploy key (GitHub: repository Settings, Deploy keys) lets the server pull while
   the repository stays private.
@@ -122,14 +141,14 @@ during that time.
   database. Copy `/var/lib/wifi-manager/backups` to another machine.
 - **Go back to an earlier backup on this server:**
   ```bash
-  sudo deploy/recover.sh data /var/lib/wifi-manager/backups/FILE
+  sudo /opt/wifi-manager/deploy/recover.sh data /var/lib/wifi-manager/backups/FILE
   ```
 - **Admin lost the phone and recovery codes:** `app.cli reset-2fa USERNAME`, run
   like `create-admin` above.
 - **Renew the Wi-Fi certificate:** it lasts a little over two years, and the panel
   warns 60 days before. Phones that have the installed certificate need no change.
   ```bash
-  sudo /opt/wifi-manager/deploy/make-certs.sh /etc/wifi-manager/radius wifi.office.local renew && sudo systemctl restart wifi-radius
+  sudo /opt/wifi-manager/deploy/make-certs.sh /opt/wifi-manager/config/radius wifi.office.local renew && sudo systemctl restart wifi-radius
   ```
 - **Logs:** `journalctl -u wifi-panel -u wifi-worker -u wifi-radius`
 
@@ -141,16 +160,17 @@ password you choose. Make a new one after every settings change, and copy it to
 another computer or a pen drive:
 
 ```bash
-sudo deploy/recover.sh save ~/wifi-recovery.gpg
+sudo /opt/wifi-manager/deploy/recover.sh save ~/wifi-recovery.gpg
 ```
 
 Without this file **and** its password, users and Wi-Fi passwords cannot be
 brought back. Never put the file in the repository.
 
-On the new Ubuntu 24.04 server, get the repository, copy the file to it, then:
+On the new Ubuntu 24.04 server, clone the code to `/opt/wifi-manager` (see "Main
+server" above), copy the file to the server, then:
 
 ```bash
-sudo deploy/recover.sh server ~/wifi-recovery.gpg
+sudo /opt/wifi-manager/deploy/recover.sh server ~/wifi-recovery.gpg
 ```
 
 If you also saved a newer nightly backup, bring it in afterwards with
