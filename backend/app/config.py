@@ -42,13 +42,6 @@ class Settings(BaseSettings):
     backup_keep: int = 14
     usage_keep_days: int = 180
 
-    smtp_host: str = ""
-    smtp_port: int = 587
-    smtp_user: str = ""
-    smtp_password: str = ""
-    smtp_from: str = ""
-    alert_email_to: str = ""
-
     @field_validator("data_key")
     @classmethod
     def _key(cls, v: str) -> str:

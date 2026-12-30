@@ -154,7 +154,6 @@ class Alert(Base):
     key: Mapped[str] = mapped_column(String(200), index=True)
     message: Mapped[str] = mapped_column(Text)
     read_at: Mapped[datetime | None] = mapped_column(TS)
-    emailed: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class Nas(Base):

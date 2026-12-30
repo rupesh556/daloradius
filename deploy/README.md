@@ -58,13 +58,13 @@ sudo bash -c 'set -a; . /opt/wifi-manager/config/env; cd /opt/wifi-manager/backe
 Take a config backup first and work after office hours.
 
 1. In the panel, open System health and add the virtual controller's IP address
-   with a long shared secret. The RADIUS servers use it within a few seconds.
-2. In Aruba Instant, add both servers as external RADIUS servers: authentication
+   with a long shared secret. The RADIUS server uses it within a few seconds.
+2. In Aruba Instant, add the server as an external RADIUS server: authentication
    port 1812, accounting port 1813, the same shared secret, and RFC 3576
    (disconnect) enabled.
 3. Turn on Dynamic RADIUS Proxy, so requests come from the one address added in
    step 1. Otherwise add every access point's address.
-4. Make a **test** SSID: WPA2-Enterprise, both RADIUS servers, accounting on with
+4. Make a **test** SSID: WPA2-Enterprise, our RADIUS server, accounting on with
    the shortest interval offered.
 
 ### Phone settings
@@ -86,10 +86,12 @@ not validate".
 - [ ] Disconnect in the panel really disconnects the phone
 - [ ] Blocking a user disconnects them and keeps them out
 - [ ] The phone's IP address appears in Live sessions
-- [ ] With RADIUS server 1 off, a phone still connects through server 2
 - [ ] Android, iPhone and Windows all connect
 
-## 3. Second RADIUS server
+## 3. Second RADIUS server (optional)
+
+The owner decided on 2026-12-30 not to set one up. While the only server is off, nobody
+can log in to the Wi-Fi, so keep the recovery file current. If a second one is wanted later:
 
 On the main server (replace the addresses and password):
 

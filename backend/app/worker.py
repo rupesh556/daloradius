@@ -1,11 +1,8 @@
 """Background work: end sessions that are no longer allowed, alerts, health checks, backups, clean-up."""
 import logging
-import smtplib
 import socket
-import ssl
 import time
 from datetime import timedelta
-from email.message import EmailMessage
 from pathlib import Path
 
 from cryptography import x509
@@ -136,27 +133,6 @@ def radius_ping(host: str, port: int, secret: str) -> bool:
         return False
 
 
-def email(db: Session) -> None:
-    s = settings()
-    if not (s.smtp_host and s.alert_email_to):
-        return
-    rows = list(db.scalars(select(Alert).where(Alert.emailed.is_(False), Alert.severity != "info",
-                                               Alert.at > utcnow() - timedelta(days=1)).limit(50)))
-    if not rows:
-        return
-    m = EmailMessage()
-    m["Subject"], m["From"], m["To"] = f"Wi-Fi Manager: {len(rows)} alert(s)", s.smtp_from or s.smtp_user, s.alert_email_to
-    m.set_content("\n".join(f"[{a.severity}] {a.message}" for a in rows))
-    with smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=20) as c:
-        c.starttls(context=ssl.create_default_context())  # checks who the mail server is
-        if s.smtp_user:
-            c.login(s.smtp_user, s.smtp_password)
-        c.send_message(m)
-    for a in rows:
-        a.emailed = True
-    db.commit()
-
-
 def clean(db: Session) -> None:
     now = utcnow()
     db.execute(delete(LoginEvent).where(LoginEvent.at < now - timedelta(days=settings().usage_keep_days)))
@@ -192,7 +168,7 @@ def main() -> None:
     while True:
         jobs = [enforce, close_stale]
         if tick % 2 == 0:
-            jobs += [warn, lambda db: health(db, servers), email]
+            jobs += [warn, lambda db: health(db, servers)]
         if tick % 720 == 0:
             jobs.append(clean)
         for job in jobs:

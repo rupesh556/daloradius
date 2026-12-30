@@ -10,7 +10,8 @@ These replace the matching parts of `original-spec.md`.
   and an active account. A correct password alone is not enough.
 - The admin adds each user's MAC address beforehand. There is no
   approve/disapprove step.
-- Two RADIUS servers, primary and backup.
+- One RADIUS server. The owner decided on 2026-12-30 not to set up a second one.
+  The software still supports it (`deploy/README.md`, section 3).
 
 ## Roles
 
@@ -69,7 +70,7 @@ All code runs from one folder, `/opt/wifi-manager`, with the settings and keys i
   with real Android, iPhone and Windows devices matters more.
 - A lost server is rebuilt from this repository and one locked recovery file
   (`deploy/recover.sh`). Office data is never kept in the repository.
-- The second RADIUS server reads its own copy of the database. If the main one is
+- A second RADIUS server, if ever set up, reads its own copy of the database. If the main one is
   down, logins go on and records are kept on disk until it returns.
 - Disconnect counts as done only when Aruba confirms it.
 
@@ -86,14 +87,13 @@ approvals. "Tested" means on a development machine, not on the office network.
 | 3 | Wi-Fi login, two RADIUS servers, live sessions | Our own RADIUS server with a separate phone login program (eapol_test), and forged packets; main database stopped |
 | 4 | Expiry | Automatic tests with a simulated access point |
 | 5 | Guest vouchers and the user's own page | Simulated phone, real browser |
-| 6 | Reports and alerts | Automatic tests. Alert email not tested with a real mail server |
+| 6 | Reports and alerts | Automatic tests. Alerts show in the panel only; alert emails were removed at the owner's request on 2026-12-30 |
 | 8 | Backup, security and load | Backup restored and checked; server rebuilt from a recovery file; 300 logins, 25 at once, in about 6 seconds |
 
 ## Still open
 
 - Security type and RADIUS settings of the current office network.
 - Every item in the lab checklist in `deploy/README.md`.
-- Which machine becomes the second server.
 - Written notice to users that connections and data used are recorded.
 
 ## Future tasks
