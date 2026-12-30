@@ -91,7 +91,7 @@ not validate".
 ### Blocking sites
 
 **Not proven on the real access points yet.** Try it on the test Wi-Fi with one phone.
-In the panel, block a site in the user's details (Users, Change blocked sites). For it to
+In the panel, Site block shows what each user opened, with a Block button. For both to
 work, Aruba must send the Wi-Fi's DNS lookups to this server:
 
 1. Open port 53 on the server for the Wi-Fi network, UDP and TCP:

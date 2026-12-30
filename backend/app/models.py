@@ -64,6 +64,15 @@ class SiteBlock(Base):
     site: Mapped[str] = mapped_column(String(253), primary_key=True)
 
 
+class SiteUse(Base):
+    """In which 5-minute parts of an hour a user's phone asked for a site: bit 0 is the first 5 minutes."""
+    __tablename__ = "site_use"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    hour: Mapped[datetime] = mapped_column(TS, primary_key=True)
+    site: Mapped[str] = mapped_column(String(253), primary_key=True)
+    parts: Mapped[int] = mapped_column(Integer)
+
+
 class WifiSession(Base):
     __tablename__ = "wifi_sessions"
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -89,6 +98,15 @@ class UsageDaily(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
     mac: Mapped[str] = mapped_column(String(17), primary_key=True)
     day: Mapped[date] = mapped_column(Date, primary_key=True, index=True)
+    up_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    down_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
+class UsagePart(Base):
+    """The same data in parts of 10 minutes, for questions such as "how much in the last hour"."""
+    __tablename__ = "usage_parts"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    at: Mapped[datetime] = mapped_column(TS, primary_key=True, index=True)  # when the 10 minutes began
     up_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
     down_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
 

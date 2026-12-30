@@ -6,6 +6,8 @@ import { Help, NoteForm } from "./pages/Help";
 import { Overview } from "./pages/Live";
 import { Mine } from "./pages/Mine";
 import { Activity, Reports, Settings } from "./pages/System";
+import { Analytics } from "./pages/Analytics";
+import { Sites } from "./pages/Sites";
 import { VoucherForm, Vouchers } from "./pages/Vouchers";
 import { Guard, Icon, Load, Provider, useData, useShell, when } from "./ui";
 
@@ -16,11 +18,12 @@ export const Logo = () => (
 
 const PAGES: [string, string, string, () => React.ReactNode][] = [
   ["overview", "Overview", "usage.view", () => <Overview />], ["users", "Users", "users.view", () => <Users />],
+  ["sites", "Site block", "users.block", () => <Sites />], ["analytics", "Data analytics", "usage.view", () => <Analytics />],
   ["vouchers", "Guest vouchers", "vouchers.view", () => <Vouchers />], ["reports", "Reports", "reports.export", () => <Reports />],
   ["activity", "Activity", "alerts.view", () => <Activity />],
   ["help", "Help desk", "help.view", () => <Help />], ["settings", "Settings", "system.view", () => <Settings />],
 ];
-const GROUPS: [string, string[]][] = [["Daily", ["overview", "users", "vouchers"]], ["Records", ["reports", "activity"]], ["Support", ["help", "settings"]]];
+const GROUPS: [string, string[]][] = [["Daily", ["overview", "users", "sites", "vouchers"]], ["Records", ["analytics", "reports", "activity"]], ["Support", ["help", "settings"]]];
 const ROLE: Record<string, string> = { admin: "Admin", operator: "Operator", readonly: "Read-only" };
 
 const useHash = () => {

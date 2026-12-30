@@ -2,12 +2,12 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { del, download, post, put, type Device, type Session, type User, type UserDetail } from "../api";
 import { Bars, DrawerHead, Empty, Field, Load, Secret, Tag, Who, day, since, size, useData, useLate, useSave, useShell, useWide, when, PasswordField } from "../ui";
 
-const SIZE = 50;
+export const SIZE = 50;
 
 export function Search({ v, set, label }: { v: string; set: (s: string) => void; label: string }) {
   return <input className="in" type="search" aria-label={label} placeholder={label} value={v} onChange={(e) => set(e.target.value)} />;
 }
-const Pager = ({ page, total, set }: { page: number; total: number; set: (n: number) => void }) => total <= SIZE ? null : (
+export const Pager = ({ page, total, set }: { page: number; total: number; set: (n: number) => void }) => total <= SIZE ? null : (
   <div className="pg"><span className="s">{(page - 1) * SIZE + 1} to {Math.min(total, page * SIZE)} of {total}</span>
     <button className="btn" disabled={page < 2} onClick={() => set(page - 1)}>Previous</button><button className="btn" disabled={page * SIZE >= total} onClick={() => set(page + 1)}>Next</button></div>
 );
@@ -109,7 +109,7 @@ export function Details({ id, pane }: { id: number; pane?: boolean }) {
     {can("devices.edit") && u.devices.length < u.device_limit && <button className="btn" style={{ marginTop: 10 }} onClick={() => drawer(<DeviceForm owner={u} />)}>Add device</button>}
     <h2 style={{ margin: "28px 0 8px" }}>Blocked sites</h2>
     {u.blocked_sites?.length ? <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>{u.blocked_sites.map((x) => <span className="tag no" key={x}>{x}</span>)}</div> : <p className="s">None. This user can open every site.</p>}
-    {can("users.block") && <button className="btn" style={{ marginTop: 10 }} onClick={() => drawer(<Sites u={u} />)}>Change blocked sites</button>}
+    <a className="btn" style={{ marginTop: 10 }} href={`#analytics/${u.id}`}>{can("users.block") ? "See data and sites used" : "See data used"}</a>
     <h2 style={{ margin: "28px 0 12px" }}>Last 7 days (GB)</h2><Bars days={u.history} />
     <h2 style={{ margin: "28px 0 4px" }}>Last logins</h2>
     {u.logins.map((l, i) => <div className="li" key={i}><div>{when(l.at)}<small className="mac">{l.mac}</small></div><Tag s={l.ok ? "accepted" : l.reason} tone={l.ok ? "ok" : "no"} /></div>)}
@@ -119,22 +119,6 @@ export function Details({ id, pane }: { id: number; pane?: boolean }) {
 }
 
 /** Tick the apps this user may not open, or type any other site. Nothing changes until Save. */
-function Sites({ u }: { u: User }) {
-  const { drawer, refresh, toast } = useShell(), { err, busy, save, clear } = useSave();
-  const d = useData<{ apps: { site: string; name: string }[]; blocked: string[] }>(`/users/${u.id}/sites`);
-  const [picked, setPicked] = useState<string[] | null>(null), [more, setMore] = useState("");
-  const on = picked ?? d.data?.blocked ?? [], apps = d.data?.apps ?? [], others = on.filter((x) => !apps.some((a) => a.site === x));
-  const flip = (x: string) => setPicked(on.includes(x) ? on.filter((y) => y !== x) : [...on, x]);
-  const back = () => drawer(<Details id={u.id} />);
-  const typed = more.split(/[\s,]+/).filter(Boolean);
-  const go = (e: FormEvent) => { e.preventDefault(); void save(async () => { await put(`/users/${u.id}/sites`, { sites: [...on, ...typed] }); refresh(); back(); toast("Saved. It works in about a minute. Close the app on the phone and open it again."); }); };
-  return <><DrawerHead><h2>Blocked sites</h2></DrawerHead><p style={{ marginBottom: 14 }}>Ticked apps do not open for {u.full_name} on the office Wi-Fi. Other users are not affected.</p>
-    <Load q={d}>{() => <form onSubmit={go}>{err._ && <div className="er2" role="alert">{err._}</div>}
-      {[...apps, ...others.map((x) => ({ site: x, name: x }))].map((a) => <label key={a.site} className="ck"><input type="checkbox" checked={on.includes(a.site)} onChange={() => flip(a.site)} />{a.name}</label>)}
-      <div style={{ height: 16 }} /><Field label="Other sites (optional)" err={err.sites}><input className="in" value={more} onChange={(e) => { setMore(e.target.value); clear("sites"); }} placeholder="example.com" autoCapitalize="none" autoCorrect="off" spellCheck={false} /></Field>
-      <div className="ft"><button className="btn p" disabled={busy}>Save</button><button type="button" className="btn" onClick={back}>Cancel</button></div></form>}</Load></>;
-}
-
 /** Easy to read out and type on a phone: small letters and numbers, without look-alikes such as l and 1. */
 function newPassword(): string {
   const set = "abcdefghjkmnpqrstuvwxyz23456789", c = [...crypto.getRandomValues(new Uint32Array(12))].map((n) => set[n % set.length]).join("");

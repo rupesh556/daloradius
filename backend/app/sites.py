@@ -1,7 +1,7 @@
-"""Site blocking: which names each app uses, and the DNS server that refuses them for one user.
+"""Which sites a user opens, and blocking them for one user, with our own DNS server.
 
 Aruba sends only the question "what is the address of this site?" here. No page, video or message passes
-through, and the names people look up are never saved.
+through. Of the names, only the app or site is saved, with the 5 minutes it was asked for in, for KEEP_DAYS days.
 """
 import asyncio
 import ipaddress
@@ -10,18 +10,23 @@ import re
 import time
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from .config import settings
 from .db import engine
-from .models import ServiceStatus, SiteBlock, WifiSession
+from .models import ServiceStatus, SiteBlock, SiteUse, User, WifiSession
 from .util import utcnow
 
 logger = logging.getLogger("dns")
 SERVICE = "Site blocking"
 MAX_TTL = 60  # short, so a new block takes effect within about a minute
+KEEP_DAYS = 30
+PART = 300  # seconds: use is counted in parts of 5 minutes
+QUIET = 2  # parts without a question that still count as use: a video can play for minutes without asking again
 
 # Domains shared by several apps (fbcdn.net, for example) are left out: blocking Facebook must not break Instagram.
 APPS: dict[str, tuple[str, list[str]]] = {
@@ -34,7 +39,27 @@ APPS: dict[str, tuple[str, list[str]]] = {
     "x.com": ("X (Twitter)", ["x.com", "twitter.com", "twimg.com", "t.co"]),
     "telegram.org": ("Telegram", ["telegram.org", "t.me", "telegram.me"]),
     "netflix.com": ("Netflix", ["netflix.com", "nflxvideo.net", "nflximg.net", "nflxext.com", "nflxso.net"]),
+    "hotstar.com": ("JioHotstar", ["hotstar.com", "hotstarext.com", "jiohotstar.com", "jiocinema.com"]),
+    "primevideo.com": ("Prime Video", ["primevideo.com", "aiv-cdn.net", "aiv-delivery.net"]),
+    "spotify.com": ("Spotify", ["spotify.com", "scdn.co", "spotifycdn.com"]),
+    "linkedin.com": ("LinkedIn", ["linkedin.com", "licdn.com"]),
+    "reddit.com": ("Reddit", ["reddit.com", "redd.it", "redditmedia.com", "redditstatic.com"]),
+    "pinterest.com": ("Pinterest", ["pinterest.com", "pinimg.com"]),
+    "discord.com": ("Discord", ["discord.com", "discord.gg", "discordapp.com", "discordapp.net"]),
+    "amazon.in": ("Amazon", ["amazon.in", "amazon.com"]),
+    "flipkart.com": ("Flipkart", ["flipkart.com", "flipkart.net", "flixcart.com"]),
+    "chatgpt.com": ("ChatGPT", ["chatgpt.com", "chat.openai.com"]),
+    "zoom.us": ("Zoom", ["zoom.us", "zoom.com"]),
+    "teams.microsoft.com": ("Microsoft Teams", ["teams.microsoft.com", "teams.live.com"]),
+    "mail.google.com": ("Gmail", ["mail.google.com", "gmail.com"]),
 }
+# Phones and other apps ask for these by themselves, so they do not show that the person opened anything.
+BACKGROUND = {"graph.facebook.com", "an.facebook.com", "graph.instagram.com", "google.com", "google.co.in", "gstatic.com",
+              "googleapis.com", "googletagmanager.com", "google-analytics.com", "googleadservices.com",
+              "googlesyndication.com", "doubleclick.net", "googletagservices.com", "app-measurement.com",
+              "crashlytics.com", "apple.com", "icloud.com", "msftconnecttest.com", "msftncsi.com", "windowsupdate.com",
+              "amazon-adsystem.com", "unity3d.com", "samsung.com", "samsungapps.com", "miui.com", "mi.com",
+              "cloudflare.com", "scorecardresearch.com", "criteo.com", "taboola.com", "outbrain.com"}
 # Refused for everyone on this Wi-Fi, so that browsers and iPhones ask us and not a private DNS.
 PRIVATE_DNS = {"use-application-dns.net", "mask.icloud.com", "mask-h2.icloud.com", "dns.google", "cloudflare-dns.com",
                "one.one.one.one", "dns.quad9.net", "dns.nextdns.io", "doh.opendns.com", "dns.adguard-dns.com"}
@@ -64,6 +89,42 @@ def covers(domains: set[str], host: str) -> bool:
     """True if `host` is one of these domains or below one of them."""
     p = host.split(".")
     return any(".".join(p[i:]) in domains for i in range(len(p)))
+
+
+_KNOWN = {d: site for site, (_, ds) in APPS.items() for d in ds}
+
+
+def used(host: str) -> str:
+    """The app or site a person opened when the phone asks for this name, or "" if that is not clear.
+
+    Any name of a known app counts. Of other sites only example.com, www.example.com and m.example.com count, which
+    a browser asks for: the many other names come from ads and from apps in the background.
+    """
+    p = host.split(".")
+    ends = [".".join(p[i:]) for i in range(len(p))]
+    quiet = next((i for i, e in enumerate(ends) if e in BACKGROUND), 99)
+    known = next((i for i, e in enumerate(ends) if e in _KNOWN), 99)
+    if known < quiet:
+        return _KNOWN[ends[known]]
+    if quiet < 99:
+        return ""
+    try:
+        site = clean(host)
+    except ValueError:
+        return ""
+    q = site.split(".")
+    return site if len(q) == 2 or len(q) == 3 and len(q[2]) == 2 and q[1] in _SECOND else ""
+
+
+def minutes(rows: list[tuple[datetime, int]], start: datetime, end: datetime) -> tuple[int, datetime | None]:
+    """About how long a site was in use between two times, and when it was last."""
+    a, b = int(start.timestamp()) // PART, end.timestamp() / PART
+    on = sorted(n for h, bits in rows for k in range(12) if bits >> k & 1
+                and a <= (n := int(h.timestamp()) // PART + k) < b)
+    if not on:
+        return 0, None
+    n = len(on) + sum(y - x - 1 for x, y in zip(on, on[1:]) if y - x - 1 <= QUIET)
+    return n * PART // 60, min(utcnow(), datetime.fromtimestamp((on[-1] + 1) * PART, start.tzinfo))
 
 
 # ---- DNS packets ----
@@ -124,6 +185,7 @@ def short_lived(d: bytes) -> bytes:
 class State:
     users: dict[str, int] = field(default_factory=dict)  # phone's address -> user id
     blocks: dict[int, set[str]] = field(default_factory=dict)  # user id -> blocked domains
+    seen: dict[tuple[int, int, str], int] = field(default_factory=dict)  # not saved yet: (user, hour, site) -> parts
     asked: list[Counter] = field(default_factory=lambda: [Counter()])  # lookups by address, newest minute last
 
     def refresh(self) -> None:
@@ -145,6 +207,13 @@ class State:
     def refuses(self, ip: str, host: str) -> bool:
         return covers(PRIVATE_DNS, host) or covers(self.blocks.get(self.users.get(ip, 0), set()), host)
 
+    def note(self, ip: str, host: str) -> None:
+        if (uid := self.users.get(ip)) and (site := used(host)):
+            now = int(time.time())
+            key = uid, now // 3600, site
+            if key in self.seen or len(self.seen) < 50_000:
+                self.seen[key] = self.seen.get(key, 0) | 1 << now % 3600 // PART
+
     def report(self) -> tuple[str, str]:
         """For System health: do lookups arrive, and from people we know? This is what shows a wrong Aruba rule."""
         n = sum(self.asked, Counter())
@@ -156,6 +225,20 @@ class State:
         if others:
             text += f", {n.total() - known} from unknown addresses ({', '.join(others[:3])})"
         return ("healthy" if known else "degraded"), text
+
+
+def save_seen(seen: dict[tuple[int, int, str], int]) -> None:
+    with Session(engine()) as db:
+        # Guests are not shown in Users, so nothing is kept about them.
+        staff = set(db.scalars(select(User.id).where(User.kind == "user", User.deleted_at.is_(None),
+                                                     User.id.in_({k[0] for k in seen}))))
+        rows = [{"user_id": u, "hour": datetime.fromtimestamp(h * 3600, utcnow().tzinfo), "site": s, "parts": p}
+                for (u, h, s), p in seen.items() if u in staff]
+        for i in range(0, len(rows), 1000):
+            q = insert(SiteUse).values(rows[i:i + 1000])
+            db.execute(q.on_conflict_do_update(index_elements=["user_id", "hour", "site"],
+                                               set_={"parts": SiteUse.parts.op("|")(q.excluded.parts)}))
+        db.commit()
 
 
 def save_report(state: State) -> None:
@@ -182,6 +265,7 @@ class Server:
             self.state.asked[-1][client] += 1
         if self.state.refuses(client, host):
             return refusal(d, end, 3)
+        self.state.note(client, host)
         for up in self.upstream:
             try:
                 return short_lived(await asyncio.wait_for((self._tcp if tcp else self._udp)(d, up), 2))
@@ -276,6 +360,14 @@ async def main() -> None:
                 due = time.monotonic() + 60
                 await asyncio.to_thread(save_report, state)
                 state.asked = [*state.asked[-4:], Counter()]
+                if seen := state.seen:
+                    state.seen = {}
+                    try:
+                        await asyncio.to_thread(save_seen, seen)
+                    except Exception:  # try again with the next minute's
+                        for k, v in seen.items():
+                            state.seen[k] = state.seen.get(k, 0) | v
+                        raise
         except Exception as e:
             logger.warning("Block list not refreshed: %s", type(e).__name__)  # keep using the last one
         await asyncio.sleep(5)

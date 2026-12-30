@@ -6,7 +6,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from .integrations.aruba import coa
-from .models import Device, Nas, UsageDaily, User, WifiSession
+from .models import Device, Nas, UsageDaily, UsagePart, User, WifiSession
 from .security import decrypt
 from .util import local_day, norm_mac, utcnow
 
@@ -58,6 +58,10 @@ def record(db: Session, a: dict, at: datetime) -> None:
                                           down_bytes=d_down)
             db.execute(q.on_conflict_do_update(index_elements=["user_id", "mac", "day"], set_={
                 "up_bytes": UsageDaily.up_bytes + d_up, "down_bytes": UsageDaily.down_bytes + d_down}))
+            q = insert(UsagePart).values(user_id=s.user_id, at=at.replace(minute=at.minute // 10 * 10, second=0, microsecond=0),
+                                         up_bytes=d_up, down_bytes=d_down)
+            db.execute(q.on_conflict_do_update(index_elements=["user_id", "at"], set_={
+                "up_bytes": UsagePart.up_bytes + d_up, "down_bytes": UsagePart.down_bytes + d_down}))
     if nas := db.scalar(select(Nas).where(Nas.ip == nas_ip)):
         nas.last_seen_at = at
 

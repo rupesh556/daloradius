@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from app import policy, run, sessions, sites, worker
 from app.integrations.aruba import coa
-from app.models import Alert, Device, LoginEvent, ServiceStatus, SiteBlock, UsageDaily, User, Voucher, WifiSession
+from app.models import Alert, Device, LoginEvent, ServiceStatus, SiteBlock, SiteUse, UsageDaily, UsagePart, User, Voucher, WifiSession
 from app.radius import decide
 from app.util import utcnow
 from tests.conftest import MAC1, MAC2, MAC3
@@ -136,6 +136,8 @@ def test_accounting_counts_once(db, make):
     acct("Stop", 200, 5, Acct_Output_Gigawords=1, Acct_Terminate_Cause="User-Request")
     d = db.scalar(select(UsageDaily))
     assert (d.up_bytes, d.down_bytes) == (200, 2**32 + 5)
+    parts = db.scalars(select(UsagePart)).all()  # one, or two if the clock passed ten minutes just now
+    assert sum(p.down_bytes for p in parts) == 2**32 + 5 and len(parts) < 3
     s = db.scalar(select(WifiSession))
     assert s.ended_at and s.end_reason == "User-Request" and s.ip == "10.0.0.7"
 
@@ -278,6 +280,29 @@ def test_address_of_a_new_connection(db, make):
     acct("Start", User_Name="neha.verma", Calling_Station_Id=MAC2, Acct_Session_Id="S3")  # the address is someone else's now
     st.refresh()
     assert st.users != {"10.0.0.7": u.id} and len(st.users) == 1
+
+
+def test_which_name_means_a_site_was_opened():
+    for host, site in {"www.youtube.com": "youtube.com", "rr3---sn-x.googlevideo.com": "youtube.com", "e1.whatsapp.net": "whatsapp.com",
+                       "mail.google.com": "mail.google.com", "www.example.com": "example.com", "example.co.in": "example.co.in",
+                       "www.google.com": "", "graph.facebook.com": "", "api.example.com": "", "connectivitycheck.gstatic.com": "",
+                       "localhost": "", "7.0.0.10.in-addr.arpa": "", "": ""}.items():
+        assert sites.used(host) == site, host
+
+
+def test_sites_used_are_saved(db, make):
+    u, g = make(), make("guest-abcde", MAC2, kind="guest")
+    st = sites.State(users={"10.0.0.7": u.id, "10.0.0.8": g.id})
+    for ip in ("10.0.0.7", "10.0.0.8", "10.0.0.9"):
+        for host in ("www.youtube.com", "i.ytimg.com", "ads.example.com"):
+            st.note(ip, host)
+    assert len(st.seen) in (2, 4)  # the clock may pass an hour
+    sites.save_seen(st.seen)
+    sites.save_seen(st.seen)
+    sites.save_seen({k: 1 for k in st.seen})
+    rows = db.scalars(select(SiteUse)).all()
+    assert {(r.user_id, r.site) for r in rows} == {(u.id, "youtube.com")}  # nothing about guests or unknown phones
+    assert rows[0].parts & 1 and 1 <= rows[0].parts.bit_count() <= 3
 
 
 def test_health_shows_where_lookups_come_from(db, make):

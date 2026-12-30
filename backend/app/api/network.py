@@ -1,17 +1,19 @@
 """Live sessions, vouchers and the overview."""
-from datetime import timedelta
+from collections import Counter
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import Date, case, cast, func, select, text, union_all
 from sqlalchemy.orm import selectinload
 
-from .. import policy, sessions
+from .. import policy, sessions, sites
 from ..deps import ROLES, Actor, need
-from ..models import Device, LoginEvent, UsageDaily, User, Voucher, WifiSession
+from ..models import Device, LoginEvent, SiteUse, UsageDaily, UsagePart, User, Voucher, WifiSession
+from ..config import settings
 from ..security import decrypt, encrypt, random_code
-from ..util import day_start, local_day, utcnow
-from .users import today_usage
+from ..util import day_end, day_start, local_day, utcnow
+from .users import get_user, today_usage
 
 router = APIRouter()
 STALE = timedelta(minutes=15)
@@ -162,3 +164,103 @@ def overview(actor: Actor = Depends(need("usage.view"))):
             "days": [{"day": d, "bytes": int(per.get(d, 0))} for d in (since + timedelta(days=i) for i in range(7))],
             "top": [{"id": u.id, "full_name": u.full_name, "bytes": int(b)} for u, b in top],
             "refused": [{"username": f.username, "reason": f.reason, "at": f.at} for f in fails]}
+
+
+# ---- Data analytics ----
+
+def _used(start: datetime, end: datetime, uid: int | None):
+    """Data used between two times. Whole days come from the daily totals, the rest from the 10-minute parts."""
+    now, tz = utcnow(), settings().tz
+    a = local_day(start) if start <= day_start(local_day(start)) else local_day(start) + timedelta(days=1)
+    b = local_day(end) if end >= min(day_end(local_day(end)), now - timedelta(minutes=2)) else local_day(end) - timedelta(days=1)
+    parts = [UsagePart.at >= start.astimezone(tz).replace(minute=start.astimezone(tz).minute // 10 * 10, second=0, microsecond=0),
+             UsagePart.at < end]
+    if a <= b:
+        parts.append((UsagePart.at < day_start(a)) | (UsagePart.at > day_end(b)))
+    one, two = (([t.user_id == uid] if uid else []) for t in (UsageDaily, UsagePart))
+    return union_all(
+        select(UsageDaily.user_id, UsageDaily.day, UsageDaily.up_bytes, UsageDaily.down_bytes).where(
+            UsageDaily.day.between(a, b), *one),
+        select(UsagePart.user_id, cast(func.timezone(str(tz), UsagePart.at), Date), UsagePart.up_bytes,
+               UsagePart.down_bytes).where(*parts, *two)).subquery()
+
+
+def _points(db, start: datetime, end: datetime, uid: int | None, used) -> tuple[str, list[dict]]:
+    """The chart: every 10 minutes, every hour or every day, whichever suits the length."""
+    long, tz = end - start, settings().tz
+    if long > timedelta(hours=49):
+        per = dict(db.execute(select(used.c.day, func.sum(used.c.up_bytes + used.c.down_bytes)).group_by(used.c.day)).all())
+        first = local_day(start)
+        return "day", [{"at": day_start(d), "bytes": int(per.get(d, 0))}
+                       for d in (first + timedelta(days=i) for i in range((local_day(end) - first).days + 1))]
+    kind, step = ("part", timedelta(minutes=10)) if long <= timedelta(hours=3) else ("hour", timedelta(hours=1))
+    floor = lambda t: (t := t.astimezone(tz)).replace(minute=t.minute // 10 * 10 if kind == "part" else 0, second=0, microsecond=0)
+    q = select(UsagePart.at, UsagePart.up_bytes + UsagePart.down_bytes).where(UsagePart.at >= floor(start), UsagePart.at < end)
+    per = Counter()
+    for at, n in db.execute(q.where(UsagePart.user_id == uid) if uid else q):
+        per[floor(at)] += n
+    out, t = [], floor(start)
+    while t < end:
+        out.append({"at": t, "bytes": int(per[t])})
+        t += step
+    return kind, out
+
+
+def _busy_hours(db, start, end) -> list[float]:
+    """How many different people were online in each hour of the day, as an average of the days with anyone online."""
+    tz, seen = settings().tz, set()
+    for uid, a, b in db.execute(select(WifiSession.user_id, WifiSession.started_at, WifiSession.ended_at).where(
+            WifiSession.user_id.is_not(None), WifiSession.started_at < end,
+            (WifiSession.ended_at.is_(None)) | (WifiSession.ended_at > start))):
+        t, stop = max(a, start).astimezone(tz).replace(minute=0, second=0, microsecond=0), min(b or end, end)
+        while t < stop:
+            seen.add((uid, t.date(), t.hour))
+            t += timedelta(hours=1)
+    days = len({d for _, d, _ in seen}) or 1
+    out = [0] * 24
+    for _, _, h in seen:
+        out[h] += 1
+    return [round(n / days, 1) for n in out]
+
+
+def _top_sites(db, start, end) -> list[dict]:
+    since = SiteUse.hour > start - timedelta(hours=1), SiteUse.hour <= end
+    parts = func.sum(func.bit_count(SiteUse.parts.op("::")(text("bit(32)"))))
+    top = list(db.scalars(select(SiteUse.site).where(*since).group_by(SiteUse.site).order_by(parts.desc()).limit(10)))
+    per: dict[str, dict[int, list]] = {x: {} for x in top}
+    for site, uid, hour, p in db.execute(select(SiteUse.site, SiteUse.user_id, SiteUse.hour, SiteUse.parts).where(
+            *since, SiteUse.site.in_(top))):
+        per[site].setdefault(uid, []).append((hour, p))
+    out = [{"name": sites.name_of(x), "users": len(us), "minutes": sum(sites.minutes(r, start, end)[0] for r in us.values())}
+           for x, us in per.items()]
+    return sorted(out, key=lambda x: -x["minutes"])
+
+
+@router.get("/analytics", tags=["usage"])
+def analytics(start: datetime, end: datetime, user: int | None = None, actor: Actor = Depends(need("usage.view"))):
+    db, end = actor.db, min(end, utcnow()) if end.tzinfo else end
+    if not (start.tzinfo and end.tzinfo) or not timedelta() < end - start <= timedelta(days=181):
+        raise HTTPException(422, {"start": "Choose a time of up to 180 days, from the earlier to the later."})
+    if user:
+        get_user(db, user)
+    used, old = _used(start, end, user), _used(start - (end - start), start, user)
+    both = used.c.up_bytes + used.c.down_bytes
+    up, down, people = db.execute(select(func.sum(used.c.up_bytes), func.sum(used.c.down_bytes),
+                                         func.count(used.c.user_id.distinct()).filter(both > 0))).one()
+    kind, points = _points(db, start, end, user, used)
+    out = {"up": int(up or 0), "down": int(down or 0), "people": people, "step": kind, "points": points,
+           "before": int(db.scalar(select(func.sum(old.c.up_bytes + old.c.down_bytes))) or 0),
+           "users": [], "departments": [], "hours": [], "sites": None}
+    if user:
+        return out
+    group = case((User.kind == "guest", "Guests"), else_=User.department)
+    by = lambda *c: db.execute(select(*c, func.sum(both)).join(used, User.id == used.c.user_id).group_by(*c).having(
+        func.sum(both) > 0).order_by(func.sum(both).desc()).limit(10)).all()
+    out["users"] = [{"id": i, "guest": k == "guest", "name": name, "bytes": int(b)} for i, k, name, b in by(
+        User.id, User.kind, User.full_name)]
+    out["departments"] = [{"name": name or "No department", "bytes": int(b)} for name, b in by(group)]
+    if kind == "day":
+        out["hours"] = _busy_hours(db, start, end)
+    if "users.block" in ROLES[actor.staff.role]:  # the same people who may see the sites of one user
+        out["sites"] = _top_sites(db, start, end)
+    return out

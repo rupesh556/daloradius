@@ -47,7 +47,14 @@ features, as the first design.
 - Aruba sends only DNS (the question "what is the address of this site?") of the Wi-Fi role
   to our server, which refuses names blocked for that user (`backend/app/sites.py`). Other
   traffic does not pass through our server.
-- The names people look up are not saved. Only blocked sites and counts are.
+- The owner wants to see what each user opens and for how long, and to block it from there
+  (2026-12-30). So the Site block page shows only what the user really opened, with a Block
+  button beside each line. There is no ready list of apps and no box to type a site.
+  Saved are the app or main site and the 5 minutes it was asked for in, for 30 days, never the
+  full name, page or search. Nothing is saved about guests. Admin and Operator can see it.
+  The time is an estimate from DNS questions, and data per site cannot be known this way.
+- Data analytics shows the data used by everyone or one user in any time. For that, data used
+  is also kept in parts of 10 minutes (`usage_parts`), from the version that brought this page.
 - The same idea was tried on the real access points on 2026-12-28. The owner reported that it
   did not block, and the cause was never found. So System health now shows whether lookups
   arrive, and from whom. **It has not worked on the real network yet.**
@@ -131,7 +138,8 @@ changes it in Settings, or `create-admin` on the server makes a new Admin.
 
 - Security type and RADIUS settings of the current office network.
 - Every item in the lab checklist in `deploy/README.md`.
-- Written notice to users that connections and data used are recorded.
+- Written notice to users that connections, data used, and the sites and apps opened with
+  their times are recorded.
 
 ## Future tasks
 

@@ -13,7 +13,7 @@ from . import policy, sessions, sites
 from .audit import alert
 from .config import settings
 from .db import engine
-from .models import (Alert, LoginEvent, Nas, ServiceStatus, Throttle, UsageDaily, User, WebSession,
+from .models import (Alert, LoginEvent, Nas, ServiceStatus, SiteUse, Throttle, UsageDaily, UsagePart, User, WebSession,
                      WifiSession)
 from .util import local_day, utcnow
 
@@ -146,6 +146,8 @@ def clean(db: Session) -> None:
     now = utcnow()
     db.execute(delete(LoginEvent).where(LoginEvent.at < now - timedelta(days=settings().usage_keep_days)))
     db.execute(delete(WifiSession).where(WifiSession.ended_at < now - timedelta(days=settings().usage_keep_days)))
+    db.execute(delete(SiteUse).where(SiteUse.hour < now - timedelta(days=sites.KEEP_DAYS)))
+    db.execute(delete(UsagePart).where(UsagePart.at < now - timedelta(days=settings().usage_keep_days)))
     db.execute(delete(UsageDaily).where(UsageDaily.day < local_day() - timedelta(days=800)))
     db.execute(delete(Alert).where(Alert.at < now - timedelta(days=settings().usage_keep_days)))
     db.execute(delete(WebSession).where(WebSession.expires_at < now))

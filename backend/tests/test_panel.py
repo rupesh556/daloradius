@@ -14,9 +14,9 @@ from sqlalchemy.exc import DBAPIError
 from app import deps, policy
 from app.config import settings
 from app.main import app
-from app.models import AuditLog, LoginEvent, UsageDaily, User
+from app.models import AuditLog, LoginEvent, SiteUse, UsageDaily, UsagePart, User, WifiSession
 from app.security import encrypt
-from app.util import local_day, utcnow
+from app.util import day_start, local_day, utcnow
 from tests.conftest import HDR, MAC1, MAC2, MAC3, PW, sign_in, user_json
 
 V = "/api/v1"
@@ -444,22 +444,60 @@ def test_user_filters_and_counts(db, make):
 
 def test_blocked_sites_are_per_user(admin, make, db):
     a, b = make(), make("neha.verma", "A4:5E:60:0D:AF:77")
-    put = lambda *s: admin.put(f"{V}/users/{a.id}/sites", json={"sites": list(s)})
-    assert put("https://m.youtube.com/watch?v=1", "WWW.Example.com", "googlevideo.com").json() == {
-        "blocked": ["example.com", "youtube.com"]}
-    assert put("youtube.com", "example.com").status_code == 200
+    put = lambda site, on=True: admin.post(f"{V}/users/{a.id}/sites", json={"site": site, "blocked": on})
+    assert put("https://m.youtube.com/watch?v=1").json() == {"blocked": [{"site": "youtube.com", "name": "YouTube"}]}
+    assert put("WWW.Example.com").status_code == 200 and put("googlevideo.com").status_code == 200
     assert admin.get(f"{V}/users/{a.id}").json()["blocked_sites"] == ["example.com", "YouTube"]
     assert admin.get(f"{V}/users/{b.id}").json()["blocked_sites"] == []
-    x = admin.get(f"{V}/users/{a.id}/sites").json()
-    assert x["blocked"] == ["example.com", "youtube.com"] and {"site": "youtube.com", "name": "YouTube"} in x["apps"]
-    for bad in ("not a site", "com", "co.in", "10.0.0.1", "a..b", "x" * 300 + ".com"):
+    assert [(x["username"], x["name"]) for x in admin.get(f"{V}/blocked-sites").json()] == [
+        (a.username, "example.com"), (a.username, "YouTube")]
+    for bad in ("not a site", "com", "co.in", "10.0.0.1", "a..b", "x" * 290 + ".com"):
         r = put(bad)
-        assert r.status_code == 422 and "sites" in r.json()["detail"], bad
-    assert put("youtube.com").status_code == 200  # nothing above was saved
-    log = db.scalars(select(AuditLog).where(AuditLog.action == "Changed blocked sites").order_by(AuditLog.id)).all()
-    assert log[-1].detail == {"blocked": [], "allowed": ["example.com"]}
-    assert sign_in(db, "readonly").put(f"{V}/users/{a.id}/sites", json={"sites": []}).status_code == 403
+        assert r.status_code == 422 and "site" in r.json()["detail"], bad
+    assert put("example.com", False).json()["blocked"] == [{"site": "youtube.com", "name": "YouTube"}]
+    log = db.scalars(select(AuditLog).where(AuditLog.action.in_(["Blocked site", "Allowed site"]))).all()
+    assert len(log) == 3  # googlevideo.com was already blocked as YouTube
+    ro = sign_in(db, "readonly")
+    assert ro.post(f"{V}/users/{a.id}/sites", json={"site": "x.com", "blocked": True}).status_code == 403
+    assert ro.get(f"{V}/blocked-sites").status_code == 403 and ro.get(f"{V}/users/{a.id}/sites").status_code == 403
     assert admin.delete(f"{V}/users/{a.id}").status_code == 200
+    assert admin.get(f"{V}/blocked-sites").json() == []
+
+
+def test_sites_used_and_analytics(admin, make, db):
+    a, b = make(), make("neha.verma", "A4:5E:60:0D:AF:77")
+    now = utcnow()
+    top = now.replace(minute=0, second=0, microsecond=0) - timedelta(hours=3)
+    db.add_all([SiteUse(user_id=a.id, hour=top, site="youtube.com", parts=0b111111111001),  # a short pause counts as use
+                SiteUse(user_id=a.id, hour=top + timedelta(hours=1), site="youtube.com", parts=0b11),
+                SiteUse(user_id=a.id, hour=top, site="example.com", parts=0b1),
+                SiteUse(user_id=b.id, hour=top, site="youtube.com", parts=0b1),
+                UsageDaily(user_id=a.id, mac=MAC1, day=local_day() - timedelta(days=3), up_bytes=1, down_bytes=9),
+                UsagePart(user_id=a.id, at=top, up_bytes=100, down_bytes=200),
+                UsagePart(user_id=b.id, at=top + timedelta(minutes=10), up_bytes=0, down_bytes=50),
+                UsagePart(user_id=a.id, at=top + timedelta(hours=1), up_bytes=0, down_bytes=7000),
+                WifiSession(acct_id="s", nas_ip="1.1.1.1", mac=MAC1, user_id=a.id, username=a.username, started_at=top,
+                            ended_at=top + timedelta(hours=2), updated_at=now)])
+    db.commit()
+    span = lambda s, e: {"start": s.isoformat(), "end": e.isoformat()}
+    x = admin.get(f"{V}/users/{a.id}/sites", params=span(top, now)).json()
+    assert [(s["name"], s["minutes"]) for s in x["sites"]] == [("YouTube", 70), ("example.com", 5)]
+    assert x["online_minutes"] == 120
+    x = admin.get(f"{V}/users/{a.id}/sites", params=span(top + timedelta(hours=1), now)).json()
+    assert [(s["name"], s["minutes"]) for s in x["sites"]] == [("YouTube", 10)] and x["online_minutes"] == 60
+    get = lambda s, e, **kw: admin.get(f"{V}/analytics", params=span(s, e) | kw)
+    y = get(top, top + timedelta(hours=1)).json()
+    assert (y["up"], y["down"], y["people"], y["step"]) == (100, 250, 2, "part")
+    assert [p["bytes"] for p in y["points"]] == [300, 50, 0, 0, 0, 0]
+    assert [u["bytes"] for u in y["users"]] == [300, 50] and y["sites"][0] == {"name": "YouTube", "users": 2, "minutes": 65}
+    y = get(top, top + timedelta(hours=1), user=b.id).json()
+    assert y["down"] == 50 and not y["users"] and y["sites"] is None
+    y = get(day_start(local_day() - timedelta(days=5)), day_start(local_day() - timedelta(days=1))).json()  # whole days
+    assert y["down"] == 9 and y["step"] == "day" and [p["bytes"] for p in y["points"]].count(10) == 1
+    assert get(now, top).status_code == 422 and get(top - timedelta(days=300), now).status_code == 422
+    assert get(top, now, user=99999).status_code == 404
+    assert admin.get(f"{V}/analytics", params={"start": "2026-01-01T00:00", "end": "2026-01-02T00:00"}).status_code == 422
+    assert sign_in(db, "readonly").get(f"{V}/analytics", params=span(top, now)).json()["sites"] is None
 
 
 def test_login_list(db, make):

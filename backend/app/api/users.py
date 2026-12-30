@@ -1,5 +1,5 @@
 import io
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile
 from openpyxl import Workbook, load_workbook
@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from .. import policy, sessions, sites
 from ..deps import ROLES, Actor, need
-from ..models import Device, LoginEvent, SiteBlock, UsageDaily, User, WebSession, WifiSession
+from ..models import Device, LoginEvent, SiteBlock, SiteUse, UsageDaily, User, WebSession, WifiSession
 from ..security import decrypt, encrypt
 from ..util import Day, day_end, day_start, local_day, norm_mac, printable, private_mac, utcnow
 
@@ -219,7 +219,7 @@ def user_get(uid: int, actor: Actor = Depends(need("users.view"))):
     days = [since + timedelta(days=i) for i in range(7)]
     logins = db.scalars(select(LoginEvent).where(LoginEvent.user_id == uid).order_by(LoginEvent.id.desc()).limit(10))
     return user_out(u, per.get(local_day(), 0), bool(sessions.open_sessions(db, uid))) | {
-        "blocked_sites": [sites.name_of(x) for x in _blocked(db, uid)],
+        "blocked_sites": [x["name"] for x in _blocked(db, uid)],
         "history": [{"day": d, "bytes": int(per.get(d, 0))} for d in days],
         "logins": [{"at": e.at, "ok": e.ok, "reason": e.reason, "mac": e.mac} for e in logins]}
 
@@ -293,6 +293,7 @@ def user_delete(uid: int, actor: Actor = Depends(need("users.delete"))):
         db.delete(d)
     db.query(WebSession).filter(WebSession.user_id == uid).delete()
     db.query(SiteBlock).filter(SiteBlock.user_id == uid).delete()
+    db.query(SiteUse).filter(SiteUse.user_id == uid).delete()
     actor.log("Removed user", name, macs=macs)
     db.commit()
     return {"ok": True, "warning": drop["error"]}
@@ -300,35 +301,71 @@ def user_delete(uid: int, actor: Actor = Depends(need("users.delete"))):
 
 # ---- Blocked sites ----
 
-class SitesIn(BaseModel):
-    sites: list[str] = Field(max_length=100)
+class SiteIn(BaseModel):
+    site: str = Field(max_length=300)
+    blocked: bool
 
-    @field_validator("sites")
+    @field_validator("site")
     @classmethod
-    def names(cls, v):
-        return sorted({sites.clean(x) for x in v})
+    def name(cls, v):
+        return sites.clean(v)
 
 
-def _blocked(db: Session, uid: int) -> list[str]:
-    return list(db.scalars(select(SiteBlock.site).where(SiteBlock.user_id == uid).order_by(SiteBlock.site)))
+def _blocked(db: Session, uid: int) -> list[dict]:
+    return [{"site": x, "name": sites.name_of(x)} for x in db.scalars(
+        select(SiteBlock.site).where(SiteBlock.user_id == uid).order_by(SiteBlock.site))]
 
 
 @router.get("/users/{uid}/sites")
-def sites_get(uid: int, actor: Actor = Depends(need("users.view"))):
-    get_user(actor.db, uid)
-    return {"apps": [{"site": k, "name": n} for k, (n, _) in sites.APPS.items()], "blocked": _blocked(actor.db, uid)}
+def sites_used(uid: int, start: datetime, end: datetime, actor: Actor = Depends(need("users.block"))):
+    """What this user opened on the Wi-Fi between two times, and about how long."""
+    if not (start.tzinfo and end.tzinfo):
+        raise HTTPException(422, {"start": "Give the time zone too."})
+    db, u, now = actor.db, get_user(actor.db, uid), utcnow()
+    start, end = max(start, now - timedelta(days=sites.KEEP_DAYS)), min(end, now)
+    if start >= end:
+        raise HTTPException(422, {"end": f"Choose a time in the last {sites.KEEP_DAYS} days, from the earlier to the later."})
+    hours: dict[str, list] = {}
+    for site, hour, parts in db.execute(select(SiteUse.site, SiteUse.hour, SiteUse.parts).where(
+            SiteUse.user_id == u.id, SiteUse.hour > start - timedelta(hours=1), SiteUse.hour <= end)):
+        hours.setdefault(site, []).append((hour, parts))
+    out = []
+    for site, rows in hours.items():
+        m, last = sites.minutes(rows, start, end)
+        if m:
+            out.append({"site": site, "name": sites.name_of(site), "minutes": m, "last_at": last})
+    spans = db.execute(select(WifiSession.started_at, WifiSession.ended_at).where(
+        WifiSession.user_id == uid, WifiSession.started_at < end,
+        or_(WifiSession.ended_at.is_(None), WifiSession.ended_at > start)).order_by(WifiSession.started_at)).all()
+    online, upto = timedelta(), start  # two phones at the same time count once
+    for a, b in spans:
+        a, b = max(a, upto), min(b or now, end)
+        if b > a:
+            online, upto = online + (b - a), b
+    return {"online_minutes": int(online.total_seconds() // 60), "blocked": _blocked(db, uid), "sites": sorted(out, key=lambda x: (-x["minutes"], x["name"]))}
 
 
-@router.put("/users/{uid}/sites")
-def sites_set(uid: int, b: SitesIn, actor: Actor = Depends(need("users.block"))):
+@router.get("/blocked-sites")
+def blocked_sites(actor: Actor = Depends(need("users.block"))):
+    """Every block, of all users."""
+    q = select(User.id, User.full_name, User.username, SiteBlock.site).join(User, User.id == SiteBlock.user_id).where(
+        User.deleted_at.is_(None)).order_by(func.lower(User.full_name), User.id, SiteBlock.site)
+    return [{"user_id": i, "full_name": f, "username": n, "site": s, "name": sites.name_of(s)}
+            for i, f, n, s in actor.db.execute(q)]
+
+
+@router.post("/users/{uid}/sites")
+def site_block(uid: int, b: SiteIn, actor: Actor = Depends(need("users.block"))):
     db, u = actor.db, get_user(actor.db, uid, lock=True)
-    was, now = set(_blocked(db, uid)), set(b.sites)
-    db.query(SiteBlock).filter(SiteBlock.user_id == uid, SiteBlock.site.in_(was - now)).delete()
-    db.add_all(SiteBlock(user_id=uid, site=x) for x in now - was)
-    if was != now:
-        actor.log("Changed blocked sites", u.username, blocked=sorted(now - was), allowed=sorted(was - now))
+    was = db.get(SiteBlock, (uid, b.site))
+    if b.blocked and not was:
+        db.add(SiteBlock(user_id=uid, site=b.site))
+    elif was and not b.blocked:
+        db.delete(was)
+    if bool(was) != b.blocked:
+        actor.log("Blocked site" if b.blocked else "Allowed site", u.username, site=sites.name_of(b.site))
     db.commit()
-    return {"blocked": b.sites}
+    return {"blocked": _blocked(db, uid)}
 
 
 # ---- Devices ----
