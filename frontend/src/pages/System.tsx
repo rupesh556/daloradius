@@ -23,7 +23,7 @@ const tabNow = () => { const [a, b] = location.hash.slice(1).split("/"); return 
 export function Activity() {
   const { can } = useShell(), [t, set] = useState(tabNow), tabs = TABS.filter((x) => can(x[2])), on = tabs.find((x) => x[0] === t) ?? tabs[0];
   useEffect(() => { const f = () => set(tabNow()); addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
-  return <><nav className="tabs" aria-label="Activity">{tabs.map(([id, name]) => <a key={id} href={`#activity/${id}`} aria-current={id === on[0] ? "page" : undefined}>{name}</a>)}</nav>
+  return <><div className="w"><nav className="tabs" aria-label="Activity">{tabs.map(([id, name]) => <a key={id} href={`#activity/${id}`} aria-current={id === on[0] ? "page" : undefined}>{name}</a>)}</nav></div>
     {on[0] === "alerts" ? <Alerts /> : on[0] === "logins" ? <Logins /> : <Audit />}</>;
 }
 
