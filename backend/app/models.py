@@ -121,7 +121,6 @@ class LoginEvent(Base):
     nas_ip: Mapped[str] = mapped_column(String(45), default="")
     ok: Mapped[bool] = mapped_column(Boolean)
     reason: Mapped[str] = mapped_column(String(60), default="")
-    removed_at: Mapped[datetime | None] = mapped_column(TS)  # off the Activity page, still in reports
 
 
 class Staff(Base):
@@ -180,7 +179,13 @@ class Alert(Base):
     key: Mapped[str] = mapped_column(String(200), index=True)
     message: Mapped[str] = mapped_column(Text)
     read_at: Mapped[datetime | None] = mapped_column(TS)
-    removed_at: Mapped[datetime | None] = mapped_column(TS)  # kept, so that the same alert does not come straight back
+
+
+class AlertMute(Base):
+    """An alert that was removed, as a hash only, so that the same one does not come straight back."""
+    __tablename__ = "alert_mutes"
+    key_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    at: Mapped[datetime] = mapped_column(TS)
 
 
 class Nas(Base):

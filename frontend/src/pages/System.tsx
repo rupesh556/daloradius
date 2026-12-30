@@ -5,15 +5,15 @@ import { Search } from "./Users";
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const REPORTS = [["master", "Master report", "Everything in one file: one line for each user, then all the reports below. CSV has only the user lines"], ["users", "Users and status", "Active, blocked and expired accounts"], ["usage", "Data by user", "Download and upload totals"], ["devices", "Data by device", "Totals for each MAC address"],
-  ["logins", "Login history", "Accepted and refused, with the reason"], ["guests", "Guest vouchers", "Who used them and for how long"], ["audit", "Admin activity", "Every change and who made it"]];
+  ["guests", "Guest vouchers", "Who used them and for how long"]];
 
 export function Reports() {
-  const { toast, can } = useShell(), now = new Date(), [a, setA] = useState(iso(new Date(now.getTime() - 6 * 864e5))), [b, setB] = useState(iso(now)), [busy, setBusy] = useState("");
+  const { toast } = useShell(), now = new Date(), [a, setA] = useState(iso(new Date(now.getTime() - 6 * 864e5))), [b, setB] = useState(iso(now)), [busy, setBusy] = useState("");
   const quick = (n: number) => { setA(iso(new Date(Date.now() - (n - 1) * 864e5))); setB(iso(new Date())); };
   const go = async (r: string, f: string) => { setBusy(r + f); try { await download(`/reports/${r}?fmt=${f}&start=${a}&end=${b}`); } catch (e) { toast((e as Error).message); } setBusy(""); };
   return <div className="w"><div className="bar" style={{ alignItems: "end", marginBottom: 22 }}><div style={{ flex: "0 1 190px" }}><Field label="From"><input className="in" type="date" value={a} max={b} onChange={(e) => setA(e.target.value)} /></Field></div><div style={{ flex: "0 1 190px" }}><Field label="To"><input className="in" type="date" value={b} min={a} onChange={(e) => setB(e.target.value)} /></Field></div>
     {[[1, "Today"], [7, "7 days"], [30, "30 days"]].map(([n, t]) => <button key={t} className="btn" style={{ marginBottom: 15 }} onClick={() => quick(n as number)}>{t}</button>)}</div>
-    <div className="cd">{REPORTS.filter((r) => r[0] !== "audit" || can("audit.view")).map(([id, t, s]) => <div className="c" key={id}><h3>{t}</h3><p className="s" style={{ margin: "4px 0 16px" }}>{s}</p><div className="ft" style={{ margin: 0 }}>{[["csv", "CSV"], ["xlsx", "Excel"], ["pdf", "PDF"]].map(([f, n]) => <button key={f} className="btn" disabled={!!busy} onClick={() => void go(id, f)}>{n}</button>)}</div></div>)}</div></div>;
+    <div className="cd">{REPORTS.map(([id, t, s]) => <div className="c" key={id}><h3>{t}</h3><p className="s" style={{ margin: "4px 0 16px" }}>{s}</p><div className="ft" style={{ margin: 0 }}>{[["csv", "CSV"], ["xlsx", "Excel"], ["pdf", "PDF"]].map(([f, n]) => <button key={f} className="btn" disabled={!!busy} onClick={() => void go(id, f)}>{n}</button>)}</div></div>)}</div></div>;
 }
 
 const TABS: [string, string, string][] = [["alerts", "Alerts", "alerts.view"], ["logins", "Wi-Fi logins", "users.view"], ["audit", "Audit log", "audit.view"]];
@@ -29,10 +29,10 @@ export function Activity() {
 
 /** The Remove buttons, for the Admin role only. */
 function useRemove(path: string, done: (id: number | null) => void) {
-  const { ask, can, refresh, toast } = useShell(), kept = "It leaves this page. The audit log keeps who removed it.";
+  const { ask, can, refresh, toast } = useShell(), kept = "It is deleted from the database for good and cannot be brought back.";
   const run = (url: string, id: number | null) => async () => { await del(url); done(id); refresh(); toast("Removed"); };
   return can("logs.remove") ? { one: (what: string, text: string, id: number) => ask({ title: `Remove ${what}?`, text: `${text} ${kept}`, button: "Remove", run: run(`${path}/${id}`, id) }),
-    all: (what: string, newest: number) => ask({ title: `Remove all ${what}?`, text: "All of them leave this page, older ones too. The audit log keeps who removed them.", button: "Remove all", run: run(`${path}?upto=${newest}`, null) }) } : null;
+    all: (what: string, newest: number) => ask({ title: `Remove all ${what}?`, text: "All of them are deleted from the database for good, older ones too, and cannot be brought back.", button: "Remove all", run: run(`${path}?upto=${newest}`, null) }) } : null;
 }
 
 /** A list that is searched on the server and read 100 lines at a time. */

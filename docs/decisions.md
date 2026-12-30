@@ -133,10 +133,10 @@ sessions is gone too: the Overview lists everyone on the Wi-Fi. Day and night
 mode: a button in the header, and on the sign-in page a lamp whose cord is pulled down. The
 choice stays in that browser; until one is made, the computer's own setting is used.
 
-The Admin role can remove alerts and Wi-Fi logins from the Activity page, one or all (the
-owner, 2026-12-30). They leave the page but the record stays: logins are still in the Login
-history report, both go after 180 days, and the audit log keeps who removed what. The audit
-log itself cannot be removed.
+The Admin role can remove alerts and Wi-Fi logins from the Activity page, one or all. The
+owner wants them deleted from the database as well (2026-12-30), and had the
+Login history and Admin activity reports removed (also from the Master report). The audit log keeps who removed how many and cannot be removed itself. What is
+not removed goes after 180 days, except the audit log.
 
 No command to reset a forgotten Admin password (the owner, 2026-12-30): another Admin
 changes it in Settings, or `create-admin` on the server makes a new Admin.

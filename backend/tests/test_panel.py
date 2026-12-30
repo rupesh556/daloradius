@@ -14,7 +14,7 @@ from sqlalchemy.exc import DBAPIError
 from app import audit, deps, policy
 from app.config import settings
 from app.main import app
-from app.models import Alert, AuditLog, LoginEvent, SiteUse, Staff, UsageDaily, UsagePart, User, WifiSession
+from app.models import Alert, AlertMute, AuditLog, LoginEvent, SiteUse, Staff, UsageDaily, UsagePart, User, WifiSession
 from app.security import encrypt
 from app.util import day_start, local_day, utcnow
 from tests.conftest import HDR, MAC1, MAC2, MAC3, PW, sign_in, user_json
@@ -90,7 +90,7 @@ def test_role_limits(db, make):
     ro, op = sign_in(db, "readonly"), sign_in(db, "operator")
     assert ro.get(f"{V}/users").status_code == 200
     for c, bad in ((ro, [("GET", f"/users/{u.id}/password"), ("POST", f"/users/{u.id}/status"), ("POST", "/vouchers"),
-                         ("GET", "/audit"), ("GET", "/reports/audit"), ("GET", "/auth/staff"),
+                         ("GET", "/audit"), ("GET", "/auth/staff"),
                          ("DELETE", f"/users/{u.id}")]),
                    (op, [("DELETE", f"/users/{u.id}"), ("GET", "/audit"), ("GET", "/auth/staff"),
                          ("POST", "/nas"), ("GET", "/users-import/template")])):
@@ -214,7 +214,7 @@ def test_excel_export(db, admin, make):
 
 # ---- Reports ----
 
-@pytest.mark.parametrize("name", ["master", "users", "usage", "devices", "logins", "guests", "audit"])
+@pytest.mark.parametrize("name", ["master", "users", "usage", "devices", "guests"])
 def test_reports(admin, make, db, name):
     u = make("asha.rao")
     u.full_name, u.team = "=HYPERLINK(1)", "लेखा विभाग"
@@ -240,17 +240,15 @@ def test_master_report(admin, make, db):
     db.commit()
     get = lambda c, fmt: c.get(f"{V}/reports/master", params={"fmt": fmt})
     wb = load_workbook(io.BytesIO(get(admin, "xlsx").content))
-    assert wb.sheetnames == ["Summary", "Users and status", "Data by user", "Data by device", "Login history",
-                             "Guest vouchers", "Admin activity"]
+    assert wb.sheetnames == ["Summary", "Users and status", "Data by user", "Data by device", "Guest vouchers"]
+    for gone in ("logins", "audit"):  # taken out by the owner on 2026-12-30
+        assert admin.get(f"{V}/reports/{gone}").status_code == 404
     head, one, two = list(wb["Summary"].values)
     row = dict(zip(head, one))
     assert (row["Total MB"], row["Logins"], row["Refused"]) == (3, 1, 1)
     assert dict(zip(head, two))["Total MB"] == 0 and len(get(admin, "csv").text.splitlines()) == 3
     assert "Wifi@1234" not in str([list(w.values) for w in wb])
-    look = sign_in(db, "readonly")
-    if (r := get(look, "xlsx")).status_code == 200:  # a role without the audit log does not get it here either
-        assert ("Admin activity" in load_workbook(io.BytesIO(r.content)).sheetnames) == \
-            (look.get(f"{V}/audit").status_code == 200)
+    assert get(sign_in(db, "readonly"), "xlsx").status_code == 200
 
 
 def test_phone_certificate(admin, tmp_path, monkeypatch):
@@ -368,7 +366,7 @@ def test_control_characters_do_not_break_excel(db, admin, make):
     make().full_name = "Ra\x02hul"
     db.commit()
     decide.refuse("bad\x01name", MAC1, "")  # anyone near the Wi-Fi can send this
-    for p in ("reports/logins?fmt=xlsx", "reports/master?fmt=xlsx", "reports/master?fmt=pdf", "users-export"):
+    for p in ("reports/master?fmt=xlsx", "reports/master?fmt=pdf", "users-export"):
         assert admin.get(f"{V}/{p}").status_code == 200, p
     assert admin.post(f"{V}/users", json=user_json(full_name="Fa\x01tima")).json()["full_name"] == "Fatima"
 
@@ -376,7 +374,7 @@ def test_control_characters_do_not_break_excel(db, admin, make):
 def test_impossible_dates_are_refused(admin):
     for d in ({"starts_on": "0001-01-01"}, {"expires_on": "9999-12-31"}):
         assert "2000 to 2099" in str(admin.post(f"{V}/users", json=user_json(**d)).json()["detail"])
-    assert admin.get(f"{V}/reports/logins", params={"start": "0001-01-01"}).status_code == 422
+    assert admin.get(f"{V}/reports/users", params={"start": "0001-01-01"}).status_code == 422
     assert admin.get(f"{V}/users").json()["total"] == 0
 
 
@@ -555,7 +553,10 @@ def test_only_admin_removes_alerts_and_logins(admin, make, db):
     assert admin.get(f"{V}/alerts").json()["unread"] == 1
     assert len(admin.get(f"{V}/users/{u.id}").json()["logins"]) == 1
     assert audit.alert(db, "info", "k0", "Alert 0") is False  # a removed alert does not come straight back
-    assert admin.get(f"{V}/reports/logins?fmt=csv").text.count("Wrong password") == 3  # the record stays
+    db.expire_all()
+    left = [len(db.scalars(select(t)).all()) for t in (Alert, LoginEvent, AlertMute)]
+    assert left == [1, 1, 2]  # really deleted; only hashes of the two alerts stay
+    assert audit.alert(db, "info", "new", "Another") is True
     log = db.scalars(select(AuditLog.action).where(AuditLog.action.like("Removed%")).order_by(AuditLog.id)).all()
     assert log == ["Removed alert", "Removed all alerts", "Removed Wi-Fi login", "Removed all Wi-Fi logins"]
     assert admin.delete(f"{V}/audit/1").status_code in (404, 405)

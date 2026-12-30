@@ -12,13 +12,13 @@ from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Font
 from openpyxl.utils import get_column_letter
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import case, func, or_, select, update
+from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.orm import selectinload
 
-from .. import policy
+from .. import audit, policy
 from ..config import settings
-from ..deps import ROLES, Actor, need
-from ..models import (Alert, AuditLog, LoginEvent, Nas, ServiceStatus, UsageDaily, User,
+from ..deps import Actor, need
+from ..models import (Alert, AlertMute, AuditLog, LoginEvent, Nas, ServiceStatus, UsageDaily, User,
                       WifiSession)
 from ..security import encrypt
 from ..util import Day, day_start, local_day, printable, utcnow
@@ -45,8 +45,7 @@ def audit_list(actor: Actor = Depends(need("audit.view")), q: str = "", before: 
 @router.get("/logins", tags=["audit"])
 def login_list(actor: Actor = Depends(need("users.view")), q: str = "", before: int = 0,
                size: int = Query(100, ge=1, le=500)):
-    s = select(LoginEvent, User.full_name).outerjoin(User, User.id == LoginEvent.user_id).where(
-        LoginEvent.removed_at.is_(None)).order_by(LoginEvent.id.desc()).limit(size)
+    s = select(LoginEvent, User.full_name).outerjoin(User, User.id == LoginEvent.user_id).order_by(LoginEvent.id.desc()).limit(size)
     if before:
         s = s.where(LoginEvent.id < before)
     if q := q.strip().lower():
@@ -61,11 +60,10 @@ def login_list(actor: Actor = Depends(need("users.view")), q: str = "", before: 
 
 @router.get("/alerts", tags=["alerts"])
 def alerts(actor: Actor = Depends(need("alerts.view"))):
-    unread = actor.db.scalar(select(func.count()).select_from(Alert).where(
-        Alert.read_at.is_(None), Alert.removed_at.is_(None)))
+    unread = actor.db.scalar(select(func.count()).select_from(Alert).where(Alert.read_at.is_(None)))
     return {"unread": unread, "items": [
         {"id": a.id, "at": a.at, "severity": a.severity, "message": a.message, "read": bool(a.read_at)}
-        for a in actor.db.scalars(select(Alert).where(Alert.removed_at.is_(None)).order_by(Alert.id.desc()).limit(100))]}
+        for a in actor.db.scalars(select(Alert).order_by(Alert.id.desc()).limit(100))]}
 
 
 @router.post("/alerts/read", tags=["alerts"])
@@ -75,52 +73,50 @@ def alerts_read(actor: Actor = Depends(need("alerts.edit"))):
     return {"ok": True}
 
 
-# Only the Admin role may remove alerts and Wi-Fi logins. They leave the page, the record stays, and the audit
-# log, which cannot be removed, says who removed what.
+# Only the Admin role may remove alerts and Wi-Fi logins. They are deleted from the database for good. The audit log,
+# which cannot be removed, says who removed how many.
 
-def _remove(actor: Actor, table, upto: int, what: str) -> dict:
-    """Everything up to the newest line the Admin saw, not a line that came after it."""
-    n = actor.db.execute(update(table).where(table.id <= upto, table.removed_at.is_(None)).values(
-        removed_at=utcnow())).rowcount
+def _remove(actor: Actor, table, which, action: str, target: str = "") -> dict:
+    q = delete(table).where(which)
+    if table is Alert:  # an alert that was removed must not come straight back
+        rows = sorted(actor.db.execute(q.returning(Alert.at, Alert.key)).tuples())
+        n = len(rows)
+        for h, at in {audit.key_hash(key): at for at, key in rows}.items():
+            actor.db.merge(AlertMute(key_hash=h, at=at))
+    else:
+        n = actor.db.execute(q).rowcount
     if n:
-        actor.log(f"Removed all {what}", f"{n} lines")
+        actor.log(action, target or f"{n} lines")
     actor.db.commit()
     return {"removed": n}
 
 
-def _shown(actor: Actor, table, i: int):
-    x = actor.db.get(table, i, with_for_update=True)
-    if not x or x.removed_at:
+def _one(table, i: int, actor: Actor, action: str, target=lambda x: "1 line") -> dict:
+    x = actor.db.get(table, i)
+    if not x or not (r := _remove(actor, table, table.id == i, action, target(x)))["removed"]:
         raise HTTPException(404, "This line is already gone.")
-    return x
+    return r
 
 
 @router.delete("/alerts/{aid}", tags=["alerts"])
 def alert_remove(aid: int, actor: Actor = Depends(need("logs.remove"))):
-    a = _shown(actor, Alert, aid)
-    a.removed_at = utcnow()
-    actor.log("Removed alert", a.message[:200], at=a.at.isoformat())
-    actor.db.commit()
-    return {"ok": True}
+    return _one(Alert, aid, actor, "Removed alert")
 
 
 @router.delete("/alerts", tags=["alerts"])
 def alerts_remove(upto: int, actor: Actor = Depends(need("logs.remove"))):
-    return _remove(actor, Alert, upto, "alerts")
+    """Everything up to the newest line the Admin saw, not a line that came after it."""
+    return _remove(actor, Alert, Alert.id <= upto, "Removed all alerts")
 
 
 @router.delete("/logins/{eid}", tags=["audit"])
 def login_remove(eid: int, actor: Actor = Depends(need("logs.remove"))):
-    e = _shown(actor, LoginEvent, eid)
-    e.removed_at = utcnow()
-    actor.log("Removed Wi-Fi login", e.username, at=e.at.isoformat(), mac=e.mac, result=e.reason or "Accepted")
-    actor.db.commit()
-    return {"ok": True}
+    return _one(LoginEvent, eid, actor, "Removed Wi-Fi login", lambda e: e.username or "No username")
 
 
 @router.delete("/logins", tags=["audit"])
 def logins_remove(upto: int, actor: Actor = Depends(need("logs.remove"))):
-    return _remove(actor, LoginEvent, upto, "Wi-Fi logins")
+    return _remove(actor, LoginEvent, LoginEvent.id <= upto, "Removed all Wi-Fi logins")
 
 
 # ---- Reports ----
@@ -154,13 +150,6 @@ def _between(col, a, b):
     return (col >= day_start(a)) & (col < day_start(b + timedelta(days=1)))
 
 
-def _logins(db, a, b):
-    rows = db.scalars(select(LoginEvent).where(_between(LoginEvent.at, a, b)).order_by(LoginEvent.id.desc())
-                      .limit(MAX_ROWS))
-    return ["Time", "Username", "MAC address", "Result", "Reason"], [
-        [_t(e.at), e.username, e.mac, "Accepted" if e.ok else "Refused", e.reason] for e in rows]
-
-
 def _guests(db, a, b):
     rows = db.scalars(select(User).where(User.kind == "guest", _between(User.created_at, a, b)).order_by(User.id.desc())
                       .options(selectinload(User.voucher), selectinload(User.devices)).limit(MAX_ROWS))
@@ -169,12 +158,6 @@ def _guests(db, a, b):
     return ["Voucher", "Guest", "Sponsor", "Status", "First used", "Ends", "MAC addresses", "Total MB"], [
         [u.username, u.voucher.guest_name, u.voucher.sponsor, policy.state(u).title(), _t(u.voucher.first_used_at),
          _t(u.expires_at), ", ".join(d.mac for d in u.devices), _mb(used.get(u.id))] for u in rows]
-
-
-def _audit(db, a, b):
-    rows = db.scalars(select(AuditLog).where(_between(AuditLog.at, a, b)).order_by(AuditLog.id.desc()).limit(MAX_ROWS))
-    return ["Time", "Who", "Role", "Action", "On", "Result", "Address"], [
-        [_t(e.at), e.actor, e.role, e.action, e.target, "Done" if e.ok else "Failed", e.ip] for e in rows]
 
 
 def _summary(db, a, b):
@@ -199,9 +182,7 @@ def _summary(db, a, b):
 
 
 REPORTS = {"users": ("Users and status", _users), "usage": ("Data by user", _usage),
-           "devices": ("Data by device", lambda d, a, b: _usage(d, a, b, True)), "logins": ("Login history", _logins),
-           "guests": ("Guest vouchers", _guests),
-           "audit": ("Admin activity", _audit)}
+           "devices": ("Data by device", lambda d, a, b: _usage(d, a, b, True)), "guests": ("Guest vouchers", _guests)}
 
 
 PDF_PART = 500  # lines of each part in the PDF master report
@@ -271,17 +252,14 @@ def report(name: str, fmt: str = Query("csv", pattern="^(csv|xlsx|pdf)$"), start
            end: Day | None = None, actor: Actor = Depends(need("reports.export"))):
     if name != "master" and name not in REPORTS:
         raise HTTPException(404, "Report not found")
-    if name == "audit" and "audit.view" not in ROLES[actor.staff.role]:
-        raise HTTPException(403, "Your role does not allow this")
     b = end or local_day()
     a = start or b - timedelta(days=6)
     if a > b:
         raise HTTPException(422, {"start": "The start date is after the end date."})
-    if name == "master":  # the summary, then every report this person may see
+    if name == "master":  # the summary, then every report
         title, parts = "Master report", [("Summary", *_summary(actor.db, a, b), "")]
         if fmt != "csv":  # a CSV file holds one table only
-            parts += [(t, *fn(actor.db, a, b), "") for k, (t, fn) in REPORTS.items()
-                      if k != "audit" or "audit.view" in ROLES[actor.staff.role]]
+            parts += [(t, *fn(actor.db, a, b), "") for t, fn in REPORTS.values()]
         if fmt == "pdf":
             parts = [(t, h, r[:PDF_PART], f"First {PDF_PART} of {len(r)} lines. Excel has them all."
                       if len(r) > PDF_PART else "") for t, h, r, _ in parts]
