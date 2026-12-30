@@ -1,17 +1,14 @@
-import io
+"""The people who may use the Wi-Fi."""
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, UploadFile
-from openpyxl import Workbook, load_workbook
-from openpyxl.styles import Font
-from openpyxl.utils import get_column_letter
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from .. import policy, sessions, sites
-from ..deps import ROLES, Actor, need
+from ..deps import Actor, need
 from ..models import Device, LoginEvent, SiteBlock, UsageDaily, User, WebSession, WifiSession
 from ..security import decrypt, encrypt
 from ..util import Day, day_end, day_start, local_day, norm_mac, printable, private_mac, utcnow
@@ -100,7 +97,7 @@ def device_out(d: Device) -> dict:
             "last_seen_at": d.last_seen_at}
 
 
-def _taken(db: Session, b: UserIn, uid: int | None = None, device_id: int | None = None) -> dict:
+def taken(db: Session, b: UserIn, uid: int | None = None, device_id: int | None = None) -> dict:
     err = {}
     if db.scalar(select(User.id).where(User.username == b.username, User.id != (uid or 0))):
         err["username"] = "This username is already taken."
@@ -202,7 +199,7 @@ def counts(actor: Actor = Depends(need("users.view"))):
 
 @router.post("/users", status_code=201)
 def user_add(b: UserNew, actor: Actor = Depends(need("users.edit"))):
-    if err := _taken(actor.db, b):
+    if err := taken(actor.db, b):
         raise HTTPException(422, err)
     u = create(actor.db, b)
     actor.log("Added user", u.username, mac=b.mac)
@@ -219,7 +216,7 @@ def user_get(uid: int, actor: Actor = Depends(need("users.view"))):
     days = [since + timedelta(days=i) for i in range(7)]
     logins = db.scalars(select(LoginEvent).where(LoginEvent.user_id == uid).order_by(LoginEvent.id.desc()).limit(10))
     return user_out(u, per.get(local_day(), 0), bool(sessions.open_sessions(db, uid))) | {
-        "blocked_sites": [sites.name_of(x) for x in _blocked(db, uid)],
+        "blocked_sites": [sites.name_of(x) for x in sites.blocked(db, uid)],
         "history": [{"day": d, "bytes": int(per.get(d, 0))} for d in days],
         "logins": [{"at": e.at, "ok": e.ok, "reason": e.reason, "mac": e.mac} for e in logins]}
 
@@ -227,7 +224,7 @@ def user_get(uid: int, actor: Actor = Depends(need("users.view"))):
 @router.put("/users/{uid}")
 def user_edit(uid: int, b: UserIn, actor: Actor = Depends(need("users.edit"))):
     db, u = actor.db, get_user(actor.db, uid, lock=True)
-    if err := _taken(db, b, uid):
+    if err := taken(db, b, uid):
         raise HTTPException(422, err)
     if b.device_limit < len(u.devices):
         raise HTTPException(422, {"device_limit": f"This user already has {len(u.devices)} devices. Remove one first."})
@@ -296,245 +293,3 @@ def user_delete(uid: int, actor: Actor = Depends(need("users.delete"))):
     actor.log("Removed user", name, macs=macs)
     db.commit()
     return {"ok": True, "warning": drop["error"]}
-
-
-# ---- Blocked sites ----
-
-class SitesIn(BaseModel):
-    sites: list[str] = Field(max_length=100)
-
-    @field_validator("sites")
-    @classmethod
-    def names(cls, v):
-        return sorted({sites.clean(x) for x in v})
-
-
-def _blocked(db: Session, uid: int) -> list[str]:
-    return list(db.scalars(select(SiteBlock.site).where(SiteBlock.user_id == uid).order_by(SiteBlock.site)))
-
-
-@router.get("/users/{uid}/sites")
-def sites_get(uid: int, actor: Actor = Depends(need("users.view"))):
-    get_user(actor.db, uid)
-    return {"apps": [{"site": k, "name": n} for k, (n, _) in sites.APPS.items()], "blocked": _blocked(actor.db, uid)}
-
-
-@router.put("/users/{uid}/sites")
-def sites_set(uid: int, b: SitesIn, actor: Actor = Depends(need("users.block"))):
-    db, u = actor.db, get_user(actor.db, uid, lock=True)
-    was, now = set(_blocked(db, uid)), set(b.sites)
-    db.query(SiteBlock).filter(SiteBlock.user_id == uid, SiteBlock.site.in_(was - now)).delete()
-    db.add_all(SiteBlock(user_id=uid, site=x) for x in now - was)
-    if was != now:
-        actor.log("Changed blocked sites", u.username, blocked=sorted(now - was), allowed=sorted(was - now))
-    db.commit()
-    return {"blocked": b.sites}
-
-
-# ---- Devices ----
-
-class DeviceIn(BaseModel):
-    mac: str
-    label: str = Field("", max_length=80)
-
-    @field_validator("mac")
-    @classmethod
-    def m(cls, v):
-        return norm_mac(v)
-
-
-def _mac_free(db: Session, mac: str, device_id: int = 0) -> None:
-    if o := db.scalar(select(Device).where(Device.mac == mac, Device.guest.is_(False), Device.id != device_id)):
-        raise HTTPException(422, {"mac": f"This MAC already belongs to {o.user.full_name}."})
-
-
-def _device(db: Session, did: int) -> Device:
-    d = db.scalar(select(Device).where(Device.id == did, Device.guest.is_(False)))
-    if not d:
-        raise HTTPException(404, "Device not found")
-    return d
-
-
-def _drop_mac(db: Session, mac: str, why: str) -> str:
-    bad = ""
-    for s in sessions.open_sessions(db):
-        if s.mac == mac and not (r := sessions.drop(db, s, why)).ok and not r.gone:
-            bad = r.message
-    return bad
-
-
-@router.post("/users/{uid}/devices", status_code=201)
-def device_add(uid: int, b: DeviceIn, actor: Actor = Depends(need("devices.edit"))):
-    u = get_user(actor.db, uid, lock=True)
-    if len(u.devices) >= u.device_limit:
-        raise HTTPException(422, {"mac": f"This user may have {u.device_limit} device(s). Raise the limit first."})
-    _mac_free(actor.db, b.mac)
-    d = Device(user_id=uid, mac=b.mac, label=b.label.strip())
-    actor.db.add(d)
-    actor.log("Added device", u.username, mac=b.mac)
-    save(actor.db)
-    return device_out(d)
-
-
-@router.put("/devices/{did}")
-def device_edit(did: int, b: DeviceIn, actor: Actor = Depends(need("devices.edit"))):
-    db, d = actor.db, _device(actor.db, did)
-    old = d.mac
-    _mac_free(db, b.mac, did)
-    d.mac, d.label = b.mac, b.label.strip()
-    actor.log("Changed MAC address" if old != b.mac else "Renamed device", d.user.username, before=old, after=b.mac)
-    save(db)
-    warn = _drop_mac(db, old, "MAC address changed") if old != b.mac else ""
-    db.commit()
-    return device_out(d) | {"warning": warn}
-
-
-class BlockIn(BaseModel):
-    blocked: bool
-
-
-@router.post("/devices/{did}/block")
-def device_block(did: int, b: BlockIn, actor: Actor = Depends(need("devices.edit"))):
-    db, d = actor.db, _device(actor.db, did)
-    d.blocked = b.blocked
-    actor.log("Blocked device" if b.blocked else "Allowed device", d.user.username, mac=d.mac)
-    db.commit()
-    warn = _drop_mac(db, d.mac, "Device blocked") if b.blocked else ""
-    db.commit()
-    return device_out(d) | {"warning": warn}
-
-
-@router.delete("/devices/{did}")
-def device_delete(did: int, actor: Actor = Depends(need("devices.edit"))):
-    db, d = actor.db, _device(actor.db, did)
-    mac = d.mac
-    actor.log("Removed device", d.user.username, mac=mac)
-    db.delete(d)
-    db.commit()
-    warn = _drop_mac(db, mac, "Device removed")
-    db.commit()
-    return {"ok": True, "warning": warn}
-
-
-# ---- Excel import ----
-
-COLUMNS = ["Full name", "Username", "Password", "Team", "Department", "Description", "MAC address",
-           "Expiry date"]
-
-
-@router.get("/users-import/template")
-def template(actor: Actor = Depends(need("users.import"))):
-    wb = Workbook()
-    ws = wb.active
-    ws.title = "Users"
-    ws.append(COLUMNS)
-    for i, w in enumerate([24, 20, 18, 18, 18, 30, 20, 14]):
-        ws.column_dimensions[chr(65 + i)].width = w
-    for row in ws.iter_rows(min_row=2, max_row=1001):  # text, so Excel does not reshape MACs and passwords
-        for c in (row[1], row[2], row[6]):
-            c.number_format = "@"
-    out = io.BytesIO()
-    wb.save(out)
-    return Response(out.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={"Content-Disposition": "attachment; filename=wifi-users-template.xlsx"})
-
-
-@router.get("/users-export")
-def export(passwords: bool = False, actor: Actor = Depends(need("reports.export"))):
-    """Every user, in the columns of the import template. Passwords are for Admin only, and always audited."""
-    if passwords and "users.export_passwords" not in ROLES[actor.staff.role]:
-        raise HTTPException(403, "Your role does not allow this")
-    rows = actor.db.scalars(select(User).where(User.kind == "user", User.deleted_at.is_(None))
-                            .order_by(User.full_name).options(selectinload(User.devices))).all()
-    head = [c for c in COLUMNS if passwords or c != "Password"] + ["Status"]
-    wb = Workbook()
-    ws = wb.active
-    ws.title, ws.freeze_panes = "Users", "A2"
-    ws.append(head)
-    for i, c in enumerate(head, 1):
-        ws.cell(1, i).font = Font(bold=True)
-        ws.column_dimensions[get_column_letter(i)].width = 22
-    for n, u in enumerate(rows, 2):
-        line = {"Full name": u.full_name, "Username": u.username, "Team": u.team, "Department": u.department,
-                "Description": u.description, "MAC address": ", ".join(d.mac for d in u.devices),
-                "Expiry date": local_day(u.expires_at).isoformat() if u.expires_at else "",
-                "Status": policy.state(u).title()}
-        if passwords:
-            line["Password"] = decrypt(u.password_enc, "wifi")
-        for i, c in enumerate(head, 1):
-            cell = ws.cell(n, i, printable(line[c]) if isinstance(line[c], str) else line[c])
-            if isinstance(line[c], str):  # plain text, so a value starting with = never runs as a formula
-                cell.data_type, cell.number_format = "s", "@"
-    out = io.BytesIO()
-    wb.save(out)
-    actor.log("Exported users with Wi-Fi passwords" if passwords else "Exported users", rows=len(rows))
-    actor.db.commit()
-    name = "wifi-users-with-passwords" if passwords else "wifi-users"
-    return Response(out.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={"Content-Disposition": f"attachment; filename={name}-{local_day()}.xlsx"})
-
-
-def _text(v) -> str:
-    if v is None:
-        return ""
-    return str(int(v)) if isinstance(v, float) and v.is_integer() else str(v).strip()
-
-
-MESSAGES = {"full_name": "Full name is missing", "username": "Username needs 3 to 32 letters, numbers, dots or dashes",
-            "password": "Password needs 8 to 64 ordinary characters", "department": "Department is missing",
-            "mac": "MAC address is not right", "expires_on": "Expiry date is not right"}
-
-
-@router.post("/users-import")
-def user_import(file: UploadFile, commit: bool = False, actor: Actor = Depends(need("users.import"))):
-    """All or nothing: with any wrong row, nothing is added."""
-    db, data = actor.db, file.file.read(5_000_001)
-    if len(data) > 5_000_000:
-        raise HTTPException(413, "The file is larger than 5 MB")
-    try:
-        ws = load_workbook(io.BytesIO(data), read_only=True, data_only=True).active
-        rows = list(ws.iter_rows(values_only=True, max_row=5002, max_col=len(COLUMNS)))
-    except Exception:  # openpyxl raises many kinds for a broken file
-        raise HTTPException(422, "This is not an Excel (.xlsx) file") from None
-    if len(rows) > 5001:
-        raise HTTPException(422, "The file has more than 5000 users. Split it into smaller files.")
-    if not rows or [_text(c).lower() for c in rows[0]] != [c.lower() for c in COLUMNS]:
-        raise HTTPException(422, "The first row does not match the template. Download the template and use it.")
-    seen: dict[str, dict[str, int]] = {"username": {}, "mac": {}}
-    good, errors = [], []
-    for n, row in enumerate(rows[1:], 2):
-        r = list(row) + [None] * (len(COLUMNS) - len(row))
-        if not any(_text(c) for c in r):
-            continue
-        bad = []
-        exp = r[7].date() if hasattr(r[7], "date") else (_text(r[7]) or None)
-        try:
-            b = UserIn(full_name=_text(r[0]), username=_text(r[1]), password=_text(r[2]), team=_text(r[3]),
-                       department=_text(r[4]), description=_text(r[5]), mac=_text(r[6]) or None, expires_on=exp)
-        except ValidationError as e:
-            errors.append({"row": n, "errors": sorted({MESSAGES.get(str(x["loc"][0]), "Value is not right")
-                                                       for x in e.errors()})})
-            continue
-        if not b.mac:
-            bad.append("MAC address is missing")
-        for k, name in (("username", "Username"), ("mac", "MAC address")):
-            v = getattr(b, k)
-            if v and v in seen[k]:
-                bad.append(f"{name} is also in row {seen[k][v]}")
-            elif v:
-                seen[k][v] = n
-        bad += _taken(db, b).values()
-        if bad:
-            errors.append({"row": n, "errors": bad})
-        else:
-            good.append(b)
-    done = 0
-    if commit and good and not errors:
-        for b in good:
-            create(db, b)
-            actor.log("Added user", b.username, mac=b.mac, source="Excel")
-        done = len(good)
-        save(db)
-    return {"ready": len(good), "errors": errors, "added": done,
-            "preview": [{"full_name": b.full_name, "username": b.username, "department": b.department, "mac": b.mac}
-                        for b in good[:20]]}

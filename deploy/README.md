@@ -176,7 +176,10 @@ during that time.
 
 - **Never delete `/opt/wifi-manager`** to install again: the keys in `config` go with
   it, and without them saved Wi-Fi passwords cannot be read.
-- **Upgrade:** `sudo /opt/wifi-manager/deploy/update.sh`. A read-only
+- **Upgrade:** `sudo /opt/wifi-manager/deploy/update.sh`. It prepares the new version
+  beside the present one and checks it. If the new one does not start or does not
+  answer, the present version comes back by itself. The last line says `UPDATED` or
+  `NOT UPDATED`. A read-only
   deploy key (GitHub: repository Settings, Deploy keys) lets the server pull while
   the repository stays private.
 - **Backups:** the software makes none, not even before an upgrade (the owner's choice,
