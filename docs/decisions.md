@@ -92,6 +92,9 @@ approvals. "Tested" means on a development machine, not on the office network.
 
 The owner turned off the automatic nightly backup on 2026-12-30.
 
+No command to reset a forgotten Admin password (the owner, 2026-12-30): another Admin
+changes it on the Staff page, or `create-admin` on the server makes a new Admin.
+
 ## Still open
 
 - Security type and RADIUS settings of the current office network.
@@ -108,6 +111,3 @@ Put off by the owner. Do not build them until asked.
   installing its own; let `recover.sh server` bring back only the settings, because
   today it replaces that database with the older copy in the recovery file; an
   encrypted connection; and a backup of the database server itself.
-- **Command to reset a forgotten Admin password** (added 2026-12-30). Until then,
-  another Admin changes it on the Staff page, or `create-admin` on the server makes a
-  new Admin.
