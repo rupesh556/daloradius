@@ -71,7 +71,8 @@ def voucher_out(u: User, password: str | None) -> dict:
 @router.get("/vouchers", tags=["vouchers"])
 def vouchers(actor: Actor = Depends(need("vouchers.view"))):
     show = "vouchers.edit" in ROLES[actor.staff.role]
-    us = actor.db.scalars(select(User).where(User.kind == "guest").order_by(User.id.desc()).limit(200)
+    # A revoked voucher is finished, so it is only in the reports.
+    us = actor.db.scalars(select(User).where(User.kind == "guest", User.voucher.has(Voucher.revoked_at.is_(None))).order_by(User.id.desc()).limit(200)
                           .options(selectinload(User.voucher), selectinload(User.devices)))
     return [voucher_out(u, decrypt(u.password_enc, "wifi") if show else None) for u in us]
 
@@ -93,6 +94,27 @@ def voucher_add(b: VoucherIn, actor: Actor = Depends(need("vouchers.edit"))):
               usernames=[o["username"] for o in out], valid_minutes=b.valid_minutes)
     actor.db.commit()
     return out
+
+
+class RenewIn(BaseModel):
+    valid_minutes: int = Field(ge=30, le=43200)
+
+
+@router.post("/vouchers/{uid}/renew", tags=["vouchers"])
+def voucher_renew(uid: int, b: RenewIn, actor: Actor = Depends(need("vouchers.edit"))):
+    """More time on the same username, password and phone: from now if it has ended, else after the time that is left."""
+    u = actor.db.scalar(select(User).where(User.id == uid, User.kind == "guest").with_for_update(of=User))
+    if not u:
+        raise HTTPException(404, "Voucher not found")
+    if u.voucher.revoked_at:
+        raise HTTPException(409, "This voucher was revoked. Create a new one.")
+    if not u.voucher.first_used_at:
+        raise HTTPException(409, "This voucher is not used yet. Its time starts when the guest first connects.")
+    u.expires_at = max(utcnow(), u.expires_at) + timedelta(minutes=b.valid_minutes)
+    u.voucher.valid_minutes = b.valid_minutes
+    actor.log("Renewed voucher", u.username, valid_minutes=b.valid_minutes)
+    actor.db.commit()
+    return voucher_out(u, None)
 
 
 @router.post("/vouchers/{uid}/revoke", tags=["vouchers"])

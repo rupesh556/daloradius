@@ -11,7 +11,7 @@ from openpyxl import load_workbook
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 
-from app import deps
+from app import deps, policy
 from app.config import settings
 from app.main import app
 from app.models import AuditLog, LoginEvent, UsageDaily, User
@@ -473,3 +473,28 @@ def test_login_list(db, make):
     assert len(get()) == 4 and get()[0]["reason"] == "Username not found" and get()[1]["name"] == u.full_name
     assert len(get(q="accepted")) == 3 and len(get(q="not found")) == 1 and len(get(q="a45e6012")) == 3
     assert len(get(size=2)) == 2 and len(get(before=get(size=2)[-1]["id"])) == 2 and get(q="%") == []
+
+
+def test_renew_voucher(admin, db):
+    v = admin.post(f"{V}/vouchers", json={"count": 2, "valid_minutes": 120}).json()
+    renew = lambda i, m=1440: admin.post(f"{V}/vouchers/{i}/renew", json={"valid_minutes": m})
+    one, two = v[0]["id"], v[1]["id"]
+    assert renew(one).status_code == 409  # not used yet
+    u = db.get(User, one)
+    left = lambda: (db.scalar(select(User.expires_at).where(User.id == one)) - utcnow()).total_seconds() / 60
+    u.voucher.first_used_at, u.expires_at = utcnow(), utcnow() - timedelta(hours=5)
+    db.commit()
+    assert [x["status"] for x in admin.get(f"{V}/vouchers").json()] == ["unused", "expired"]
+    assert not policy.check(db, u.username, MAC1).ok
+    r = renew(one).json()
+    assert r["status"] == "active" and abs(left() - 1440) < 1  # ended, so from now
+    db.expire_all()
+    assert policy.check(db, u.username, MAC1).ok
+    renew(one, 120)
+    db.commit()
+    assert abs(left() - 1560) < 1  # running, so after the time that is left
+    assert renew(one, 5).status_code == 422 and renew(99999).status_code == 404
+    assert sign_in(db, "readonly").post(f"{V}/vouchers/{one}/renew", json={"valid_minutes": 120}).status_code == 403
+    admin.post(f"{V}/vouchers/{one}/revoke")
+    assert renew(one).status_code == 409
+    assert [x["id"] for x in admin.get(f"{V}/vouchers").json()] == [two]  # a revoked one leaves the page
