@@ -38,7 +38,7 @@ export function System() {
   const d = useData<Sys>("/system", 20_000), nas = useData<Nas[]>("/nas"), { can, drawer, toast, version, ask, refresh } = useShell();
   useEffect(() => { if (version) { void nas.reload(); void d.reload(); } }, [version]);
   return <div className="w"><Load q={d}>{(x) => <>{!x.services.length && <div className="nt">The background worker has not reported yet. It checks everything every minute.</div>}
-    <div className="cd">{x.services.map((s) => <div className="c" key={s.name}><div className="hd" style={{ margin: 0 }}><h3>{s.name}</h3><Tag s={s.status} /></div><p className="s">{s.detail}</p><p className="s">Checked {when(s.checked_at).toLowerCase()}</p></div>)}</div>
+    <div className="cd">{x.services.map((s) => <div className="c" key={s.name}><div className="hd" style={{ margin: 0 }}><h3>{s.name}</h3>{s.status && <Tag s={s.status} />}</div><p className="s">{s.detail}</p><p className="s">Checked {when(s.checked_at).toLowerCase()}</p></div>)}</div>
     <div className="hd sec" style={{ alignItems: "center" }}><h2>Aruba access points</h2>{can("settings.manage") && <button className="btn" onClick={() => drawer(<NasForm />)}>Add access point</button>}</div>
     <Load q={nas}>{(l) => <Table head={["Name", "Address", "Disconnect port", "Last report", ""]} empty="None yet. Add the Instant virtual controller here, and logins from it are answered a few seconds later."
       rows={l.map((n) => ({ key: n.id, cells: [<b>{n.name}</b>, <span className="mac">{n.ip}</span>, n.coa_port, when(n.last_seen_at), can("settings.manage") ? <span style={{ display: "inline-flex", gap: 8 }}><button className="btn" onClick={() => drawer(<NasForm n={n} />)}>Edit</button>

@@ -97,11 +97,17 @@ def health(db: Session, radius: list[tuple[str, str, int, str]] = ()) -> None:
         _set(db, name, "healthy" if ok else "down", "Answers login requests" if ok else "Does not answer")
     now = utcnow()
     for n in db.scalars(select(Nas)):
-        # Silence at night is normal when nobody is online, so quiet is "degraded", not "down".
-        fresh = n.last_seen_at and n.last_seen_at > now - timedelta(minutes=20)
-        names.add(f"Aruba: {n.name}"[:80])
-        _set(db, f"Aruba: {n.name}"[:80], "healthy" if fresh else "degraded",
-             "Sending session reports" if fresh else "No session reports in the last 20 minutes")
+        name, status, detail = f"Aruba: {n.name}"[:80], "healthy", "Sending session reports"
+        names.add(name)
+        if not n.last_seen_at or n.last_seen_at < now - timedelta(minutes=20):
+            # Silence is normal when nobody is online. It is wrong only if someone logged in and no report followed.
+            q = select(LoginEvent.id).where(LoginEvent.ok, LoginEvent.nas_ip == n.ip,
+                                            LoginEvent.at < now - timedelta(minutes=5)).limit(1)
+            if n.last_seen_at:
+                q = q.where(LoginEvent.at > n.last_seen_at)
+            status, detail = ("degraded", "People log in, but no session reports come. Check Accounting in Aruba") if (
+                db.scalar(q)) else ("", "Nobody is connected")  # no label at all, the owner's choice
+        _set(db, name, status, detail)
     _set(db, "Background worker", "healthy", "Expiry and alerts")
     db.execute(delete(ServiceStatus).where(ServiceStatus.name.not_in(names - {None})))  # an access point was removed
     db.commit()

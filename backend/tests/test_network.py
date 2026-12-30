@@ -293,3 +293,22 @@ def test_health_shows_where_lookups_come_from(db, make):
     worker.health(db)
     s = db.get(ServiceStatus, sites.SERVICE)
     assert s.shown == "healthy" and s.detail.startswith("Lookups in 5 minutes: 2 from connected users, 4")
+
+
+def test_quiet_aruba_has_no_label(db, make, nas):
+    def shown():
+        worker.health(db)
+        db.expire_all()
+        return db.get(ServiceStatus, "Aruba: Instant").shown
+    make()
+    assert shown() == ""
+    acct("Start")
+    assert shown() == "healthy"
+    db.expire_all()
+    nas.last_seen_at = utcnow() - timedelta(minutes=30)
+    db.add(LoginEvent(username="rahul.sharma", nas_ip="127.0.0.1", ok=True, at=utcnow() - timedelta(hours=1)))
+    db.commit()
+    assert shown() == ""
+    db.add(LoginEvent(username="rahul.sharma", nas_ip="127.0.0.1", ok=True, at=utcnow() - timedelta(minutes=10)))
+    db.commit()
+    assert shown() == "degraded"  # someone is on, but Aruba does not report them

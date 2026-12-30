@@ -177,7 +177,7 @@ class Nas(Base):
 class ServiceStatus(Base):
     __tablename__ = "service_status"
     name: Mapped[str] = mapped_column(String(80), primary_key=True)
-    status: Mapped[str] = mapped_column(String(10))  # healthy, degraded, down
+    status: Mapped[str] = mapped_column(String(10))  # healthy, degraded, down, or empty for nothing to show
     detail: Mapped[str] = mapped_column(String(300), default="")
     checked_at: Mapped[datetime] = mapped_column(TS)
 
