@@ -9,7 +9,7 @@ renew=${3:-}
 umask 077
 t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
 if [ -n "$renew" ]; then
-	[ -e "$dir/wifi-ca.key" ] || { echo "Put wifi-ca.key back in $dir first. It is in the recovery file."; exit 1; }
+	[ -e "$dir/wifi-ca.key" ] || { echo "Put wifi-ca.key back in $dir first."; exit 1; }
 	cp "$dir/wifi-ca.key" "$t/ca.key"; cp "$dir/wifi-ca.pem" "$t/ca.pem"
 else
 openssl req -x509 -newkey rsa:3072 -nodes -sha256 -days 3650 -subj "/CN=$name Wi-Fi CA" \

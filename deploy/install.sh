@@ -66,7 +66,7 @@ set -a; . "$etc/env"; set +a
 
 units=()
 if [[ $role == main ]]; then
-	# The password comes from the settings file, so a server rebuilt from a recovery file works too.
+	# The password comes from the settings file, so installing again with the same settings works too.
 	db=$(sed -E 's|^[^:]+://wifi:([0-9a-f]+)@.*|\1|' <<< "$DATABASE_URL")
 	[[ $db =~ ^[0-9a-f]{20,}$ ]] || { echo "DATABASE_URL in $etc/env is not as this script made it"; exit 1; }
 	sql() { (cd / && runuser -u postgres -- psql -qAtv ON_ERROR_STOP=1 "$@"); }
@@ -76,7 +76,7 @@ if [[ $role == main ]]; then
 	at=$("$app/venv/bin/alembic" current 2>/dev/null || true)
 	if [[ $at && $at != *head* ]]; then  # the database is about to change, so keep a checked copy first
 		runuser -u wifi-manager -- "$app/venv/bin/python" -m app.cli backup ||
-			{ echo "The backup before the upgrade failed, so the database was not changed. See System health."; exit 1; }
+			{ echo "The backup before the upgrade failed, so the database was not changed. See Alerts in the panel."; exit 1; }
 		echo "Backup made before the upgrade: /var/lib/wifi-manager/backups"
 	fi
 	"$app/venv/bin/alembic" upgrade head

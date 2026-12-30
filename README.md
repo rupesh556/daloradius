@@ -23,9 +23,8 @@ Wi-Fi to it before the lab checklist in `deploy/README.md` passes.
 ## If the server is lost
 
 The code is here, but users, passwords and settings are not, and must not be.
-Keep a **recovery file** outside the server: with this repository and that one
-file, a new server comes back as it was. See "New server after a crash" in
-`deploy/README.md`.
+No copy of them is kept anywhere else (the owner's choice, 2026-12-30), so a new
+server starts empty. See "New server after a crash" in `deploy/README.md`.
 
 ## Never commit
 

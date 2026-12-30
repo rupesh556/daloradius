@@ -43,8 +43,8 @@ sudo bash -c 'set -a; . /opt/wifi-manager/config/env; cd /opt/wifi-manager/backe
   in `/etc/apache2/sites-available/wifi-manager.conf`. Leave guest Wi-Fi out.
 - The panel certificate is self-signed. Replace `/opt/wifi-manager/config/tls/panel.*`
   with one that office computers trust.
-- **Make a recovery file** (see "New server after a crash" below), then delete
-  `/opt/wifi-manager/config/radius/wifi-ca.key` from the server. Phones need only
+- Copy `/opt/wifi-manager/config/radius/wifi-ca.key` to a safe place outside the
+  server (it is needed to renew the certificate), then delete it from the server. Phones need only
   `/opt/wifi-manager/config/radius/wifi-ca.pem`.
 - Close everything else with the firewall. Replace the network with the office's:
   ```bash
@@ -91,7 +91,7 @@ not validate".
 ## 3. Second RADIUS server (optional)
 
 The owner decided on 2026-12-30 not to set one up. While the only server is off, nobody
-can log in to the Wi-Fi, so keep the recovery file current. If a second one is wanted later:
+can log in to the Wi-Fi. If a second one is wanted later:
 
 On the main server (replace the addresses and password):
 
@@ -134,19 +134,17 @@ during that time.
 ## Daily work
 
 - **Never delete `/opt/wifi-manager`** to install again: the keys in `config` go with
-  it, and without them saved Wi-Fi passwords cannot be read. Make a recovery file first.
+  it, and without them saved Wi-Fi passwords cannot be read.
 - **Upgrade:** `sudo /opt/wifi-manager/deploy/update.sh`. If the
   database has to change, a checked backup is made first. A read-only
   deploy key (GitHub: repository Settings, Deploy keys) lets the server pull while
   the repository stays private.
-- **Backups:** none is made automatically (the owner's choice, 2026-12-30). `recover.sh save`
-  makes one, and so does an upgrade that changes the database. The panel does not
-  show them. Each is encrypted, and proven by restoring it into
-  a test database. The last 14 are kept in `/var/lib/wifi-manager/backups`.
-- **Go back to an earlier backup on this server:**
-  ```bash
-  sudo /opt/wifi-manager/deploy/recover.sh data /var/lib/wifi-manager/backups/FILE
-  ```
+- **Backups:** none is made automatically (the owner's choice, 2026-12-30), and the
+  panel does not show them. Only an upgrade that changes the database keeps an
+  encrypted, checked copy first, in `/var/lib/wifi-manager/backups` (the last 14).
+  It opens only with this server's own settings file. To go back to one, stop
+  `wifi-panel`, `wifi-worker` and `wifi-radius`, run `app.cli restore FILE --into wifi`
+  like `create-admin` above, and start them again.
 - **Admin lost the phone and recovery codes:** `app.cli reset-2fa USERNAME`, run
   like `create-admin` above.
 - **Renew the Wi-Fi certificate:** it lasts a little over two years, and the panel
@@ -158,30 +156,10 @@ during that time.
 
 ## New server after a crash
 
-The repository holds the program, not the office's data. The recovery file holds
-the rest: settings and keys, certificates and the whole database, locked with a
-password you choose. Make a new one after every settings
-change and after adding users, because no backup is made automatically, and copy it to
-another computer or a pen drive:
-
-```bash
-sudo /opt/wifi-manager/deploy/recover.sh save ~/wifi-recovery.gpg
-```
-
-Without this file **and** its password, users and Wi-Fi passwords cannot be
-brought back. Never put the file in the repository.
-
-On the new Ubuntu 24.04 server, clone the code to `/opt/wifi-manager` (see "Main
-server" above), copy the file to the server, then:
-
-```bash
-sudo /opt/wifi-manager/deploy/recover.sh server ~/wifi-recovery.gpg
-```
-
-If you also saved a newer backup, bring it in afterwards with
-`recover.sh data FILE`. Give the new server the **old server's IP address** and
-Aruba needs no change. With another address, change it in Aruba's RADIUS server
-settings. Phones need no change either way.
+The owner had the recovery file removed on 2026-12-30. The repository holds only the
+program, so a new server starts empty: install it as in "Main server" above, make the
+Admin again, add the access point and import the users again. It makes new keys and
+certificates, so the shared secret in Aruba and the certificate on phones change too.
 
 ## Development
 

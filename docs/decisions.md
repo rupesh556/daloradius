@@ -68,8 +68,8 @@ All code runs from one folder, `/opt/wifi-manager`, with the settings and keys i
 - Being our own, it has not had years of public testing as FreeRADIUS has. So
   only the access points may reach its ports (firewall), and the lab checklist
   with real Android, iPhone and Windows devices matters more.
-- A lost server is rebuilt from this repository and one locked recovery file
-  (`deploy/recover.sh`). Office data is never kept in the repository.
+- A lost server is installed again from this repository and starts empty. Office data
+  is never kept in the repository.
 - A second RADIUS server, if ever set up, reads its own copy of the database. If the main one is
   down, logins go on and records are kept on disk until it returns.
 - Disconnect counts as done only when Aruba confirms it.
@@ -91,7 +91,8 @@ approvals. "Tested" means on a development machine, not on the office network.
 | 8 | Backup, security and load | Backup restored and checked; server rebuilt from a recovery file; 300 logins, 25 at once, in about 6 seconds |
 
 On 2026-12-30 the owner turned off the automatic nightly backup, and had backups taken
-out of the panel. `recover.sh save` and upgrades that change the database still make one.
+out of the panel. The same day the owner had the recovery file (`deploy/recover.sh`)
+removed. Only an upgrade that changes the database still keeps a copy first.
 
 No command to reset a forgotten Admin password (the owner, 2026-12-30): another Admin
 changes it on the Staff page, or `create-admin` on the server makes a new Admin.
@@ -109,6 +110,5 @@ Put off by the owner. Do not build them until asked.
 - **PostgreSQL on a separate server** (added 2026-12-30). If the Wi-Fi Manager server
   crashes, a new one with the old `config` folder would join the same database, with
   nothing lost. Needed: let `install.sh` use a database on another machine instead of
-  installing its own; let `recover.sh server` bring back only the settings, because
-  today it replaces that database with the older copy in the recovery file; an
+  installing its own; a way to bring the old `config` folder to the new server; an
   encrypted connection; and a backup of the database server itself.
