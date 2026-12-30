@@ -66,9 +66,20 @@ if [[ $role == main ]]; then
 	cd "$app/backend"
 	at=$("$app/venv/bin/alembic" current 2>/dev/null || true)
 	if [[ $at && $at != *head* ]]; then  # the database is about to change, so keep a checked copy first
-		runuser -u wifi-manager -- "$app/venv/bin/python" -m app.cli backup ||
-			{ echo "The backup before the upgrade failed, so the database was not changed. See Alerts in the panel."; exit 1; }
-		echo "Backup made before the upgrade: /var/lib/wifi-manager/backups"
+		keep=/var/lib/wifi-manager/backups
+		install -d -m 700 -o wifi-manager -g wifi-manager /var/lib/wifi-manager "$keep"
+		if ! runuser -u wifi-manager -- "$app/venv/bin/python" -m app.cli backup; then
+			# The reason is on the screen. Make a plain copy with PostgreSQL's own tool, which only root can read.
+			f=$keep/before-upgrade-$(date +%Y%m%d-%H%M%S).dump
+			if (umask 077; cd / && runuser -u postgres -- pg_dump -Fc wifi > "$f") && pg_restore --list "$f" | grep 'TABLE DATA public users ' >/dev/null; then
+				echo "The first way of making a backup failed, so a plain copy was made instead: $f"
+			else
+				rm -f "$f"; df -h "$keep"
+				echo "The backup before the upgrade failed, so the database was not changed. The reason is in the lines above."
+				exit 1
+			fi
+		fi
+		echo "Backup made before the upgrade: $keep"
 	fi
 	"$app/venv/bin/alembic" upgrade head
 	cd "$src"

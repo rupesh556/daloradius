@@ -185,7 +185,9 @@ during that time.
   encrypted, checked copy first, in `/var/lib/wifi-manager/backups` (the last 14).
   It opens only with this server's own settings file. To go back to one, stop
   `wifi-manager`, run `app.cli restore FILE --into wifi`
-  like `create-admin` above, and start it again.
+  like `create-admin` above, and start it again. If that way of making a copy fails,
+  the upgrade makes a plain one, `before-upgrade-*.dump`, which only root can read
+  and PostgreSQL's own `pg_restore` opens.
 - **Admin lost the phone and recovery codes:** `app.cli reset-2fa USERNAME`, run
   like `create-admin` above.
 - **Renew the Wi-Fi certificate:** it lasts a little over two years, and the panel

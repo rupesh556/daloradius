@@ -2,6 +2,7 @@
 import os
 import secrets
 import subprocess
+import sys
 from pathlib import Path
 
 from sqlalchemy import make_url, text
@@ -90,6 +91,7 @@ def run() -> bool:
             old.unlink()
     except Exception as e:
         row.detail = str(e)[:300]
+        print("Backup failed:", row.detail or type(e).__name__, file=sys.stderr)
         if not row.ok:
             path.unlink(missing_ok=True)  # half a file must not push out a good backup
     with Session(engine()) as db:
