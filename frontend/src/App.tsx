@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { get, post, setSignedOut, type Me } from "./api";
-import { Users, UserForm } from "./pages/Users";
+import { Search, Users, UserForm } from "./pages/Users";
 import { Gate } from "./pages/Gate";
 import { Help, NoteForm } from "./pages/Help";
 import { Overview, Sessions } from "./pages/Live";
 import { Mine } from "./pages/Mine";
 import { Alerts, Audit, Reports, StaffPage, System } from "./pages/System";
+import { Settings } from "./pages/Settings";
 import { VoucherForm, Vouchers } from "./pages/Vouchers";
 import { Icon, Load, Provider, useData, useShell, when } from "./ui";
 
 export const Logo = () => (
-  <div className="logo"><svg viewBox="0 0 34 34" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" aria-hidden="true">
-    <path d="M4 14a19 19 0 0 1 26 0M9 20a12 12 0 0 1 16 0" /><circle cx="17" cy="26" r="2.2" fill="#fff" /></svg>Wi-Fi Manager</div>
+  <div className="logo"><svg viewBox="0 0 34 34" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true">
+    <path d="M4 14a19 19 0 0 1 26 0M9 20a12 12 0 0 1 16 0" /><circle cx="17" cy="26" r="2.2" fill="currentColor" /></svg>Wi-Fi Manager</div>
 );
 
 const PAGES: [string, string, string, () => React.ReactNode][] = [
@@ -20,7 +21,9 @@ const PAGES: [string, string, string, () => React.ReactNode][] = [
   ["vouchers", "Guest vouchers", "vouchers.view", () => <Vouchers />], ["reports", "Reports", "reports.export", () => <Reports />],
   ["alerts", "Alerts", "alerts.view", () => <Alerts />], ["audit", "Audit log", "audit.view", () => <Audit />],
   ["help", "Help desk", "help.view", () => <Help />], ["system", "System health", "system.view", () => <System />], ["staff", "Panel accounts", "staff.manage", () => <StaffPage />],
+  ["settings", "Settings", "users.view", () => <Settings />],
 ];
+const GROUPS: [string, string[]][] = [["Daily", ["overview", "users", "sessions", "vouchers"]], ["Records", ["reports", "alerts", "audit"]], ["Support", ["help", "system", "staff", "settings"]]];
 const ROLE: Record<string, string> = { admin: "Admin", operator: "Operator", readonly: "Read-only" };
 
 const useHash = () => {
@@ -28,6 +31,12 @@ const useHash = () => {
   useEffect(() => { const f = () => { set(location.hash.slice(1)); scrollTo(0, 0); }; addEventListener("hashchange", f); return () => removeEventListener("hashchange", f); }, []);
   return h.split("/")[0];
 };
+
+/** The search in the Overview header. Enter opens the Users page with this text. */
+function Find() {
+  const [q, set] = useState("");
+  return <form className="find" role="search" onSubmit={(e) => { e.preventDefault(); if (q.trim()) location.hash = "users/" + encodeURIComponent(q.trim()); }}><Search v={q} set={set} label="Search user or MAC" /></form>;
+}
 
 interface Alert { id: number; at: string; severity: string; message: string; read: boolean }
 
@@ -67,12 +76,13 @@ function Panel({ me, signOut }: { me: Me; signOut: () => void }) {
   return (
     <div className="app">
       <aside><Logo />
-        <nav aria-label="Main">{list.map(([id, name]) => (
+        <nav aria-label="Main">{GROUPS.map(([g, ids]) => ({ g, in: list.filter((p) => ids.includes(p[0])) })).filter((x) => x.in.length).map((x) => <div role="group" aria-label={x.g} key={x.g}><h2>{x.g}</h2>{x.in.map(([id, name]) => (
           <a key={id} href={"#" + id} className={id === page[0] ? "on" : ""} aria-current={id === page[0] ? "page" : undefined}>
-            <Icon n={id} />{name}{badge[id] ? <b className={id === "alerts" ? "r" : ""}>{badge[id]}</b> : null}</a>))}</nav>
+            <Icon n={id} />{name}{badge[id] ? <b className={id === "alerts" ? "r" : ""}>{badge[id]}</b> : null}</a>))}</div>)}</nav>
         <div className="side">Signed in as<br /><b style={{ color: "#fff" }}>{me.name}</b>, {ROLE[me.role]}<br /><button onClick={signOut}>Sign out</button></div>
       </aside>
       <div><header><h1>{page[1]}</h1>
+        {page[0] === "overview" && can("users.view") && <Find />}
         {can("alerts.view") && <Bell q={alerts} />}
         {page[0] === "vouchers" ? can("vouchers.edit") && <button className="btn p" onClick={() => drawer(<VoucherForm />)}><Icon n="plus" />New voucher</button>
           : page[0] === "help" ? can("help.edit") && <button className="btn p" onClick={() => drawer(<NoteForm />)}><Icon n="plus" />Add note</button>

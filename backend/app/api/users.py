@@ -142,7 +142,7 @@ def save(db: Session) -> None:
 
 
 @router.get("/users")
-def user_list(actor: Actor = Depends(need("users.view")), q: str = "", status: str = "",
+def user_list(actor: Actor = Depends(need("users.view")), q: str = "", status: str = "", department: str = "",
               sort: str = Query("name", pattern="^(name|used|created)$"), page: int = Query(1, ge=1),
               size: int = Query(50, ge=1, le=200)):
     db, now = actor.db, utcnow()
@@ -163,6 +163,12 @@ def user_list(actor: Actor = Depends(need("users.view")), q: str = "", status: s
         s = s.where(User.status == "active", expired)
     elif status == "active":
         s = s.where(User.status == "active", or_(User.expires_at.is_(None), User.expires_at > now))
+    elif status in ("online", "offline"):
+        on = select(WifiSession.user_id).where(WifiSession.ended_at.is_(None), WifiSession.user_id.is_not(None))
+        s = s.where(User.status == "active", or_(User.expires_at.is_(None), User.expires_at > now),
+                    User.id.in_(on) if status == "online" else User.id.not_in(on))
+    if department:
+        s = s.where(User.department == department)
     total = db.scalar(select(func.count()).select_from(s.subquery()))
     order = {"name": func.lower(User.full_name), "used": func.coalesce(used.c.b, 0).desc(),
              "created": User.created_at.desc()}[sort]
@@ -177,6 +183,21 @@ def options(actor: Actor = Depends(need("users.view"))):
     base = select(User).where(User.kind == "user", User.deleted_at.is_(None)).subquery()
     get = lambda c: list(actor.db.scalars(select(c).distinct().where(c != "").order_by(c)))
     return {"teams": get(base.c.team), "departments": get(base.c.department)}
+
+
+@router.get("/users/counts")
+def counts(actor: Actor = Depends(need("users.view"))):
+    """How many users there are of each kind, for the filters beside the table."""
+    db, now = actor.db, utcnow()
+    on = set(db.scalars(select(WifiSession.user_id).where(WifiSession.ended_at.is_(None))))
+    status, departments = dict.fromkeys(("online", "offline", "blocked", "expired"), 0), {}
+    for uid, st, end, dep in db.execute(select(User.id, User.status, User.expires_at, User.department)
+                                        .where(User.kind == "user", User.deleted_at.is_(None))):
+        kind = "blocked" if st == "blocked" else "expired" if end and end <= now else "online" if uid in on else "offline"
+        status[kind] += 1
+        departments[dep] = departments.get(dep, 0) + 1
+    return {"total": sum(status.values()), "status": status,
+            "departments": [{"name": d, "count": departments[d]} for d in sorted(departments, key=str.lower)]}
 
 
 @router.post("/users", status_code=201)

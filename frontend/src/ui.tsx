@@ -13,6 +13,7 @@ const ICONS: Record<string, string> = {
   system: "M4.500 4h15A1.500 1.500 0 0 1 21 5.500v3a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 8.500v-3A1.500 1.500 0 0 1 4.500 4zM4.500 14h15a1.500 1.500 0 0 1 1.500 1.500v3a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 18.500v-3A1.500 1.500 0 0 1 4.500 14zM7 7h.01M7 17h.01",
   alerts: "M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4", staff: "M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6zM9 12l2 2 4-4",
   help: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.7.3-1 .8-1 1.700M12 17v.01",
+  settings: "M4 7h9M19 7h1M4 17h1M11 17h9M16 4.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM8 14.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z",
   x: "M6 6l12 12M18 6L6 18", plus: "M12 5v14M5 12h14",
 };
 export const Icon = ({ n }: { n: string }) => (
@@ -121,6 +122,18 @@ export function useLate<T>(v: T, ms = 250): T {
   useEffect(() => { const t = setTimeout(() => set(v), ms); return () => clearTimeout(t); }, [v, ms]);
   return x;
 }
+
+/** True while the window is at least this wide. */
+export function useWide(px: number) {
+  const q = `(min-width:${px}px)`, [on, set] = useState(() => matchMedia(q).matches);
+  useEffect(() => { const m = matchMedia(q), f = () => set(m.matches); f(); m.addEventListener("change", f); return () => m.removeEventListener("change", f); }, [q]);
+  return on;
+}
+
+// ---- Users page layout, kept in this browser ----
+export type Layout = "split" | "table";
+export const getLayout = (): Layout => { try { return localStorage.getItem("users-layout") === "table" ? "table" : "split"; } catch { return "split"; } };
+export const setLayout = (l: Layout) => { try { localStorage.setItem("users-layout", l); return true; } catch { return false; } };
 
 // ---- Drawer, confirm, toast ----
 interface Ask { title: string; text: string; button: string; run: () => Promise<unknown> }

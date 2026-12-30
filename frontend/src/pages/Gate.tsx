@@ -4,7 +4,7 @@ import { Field, useSave, PasswordField } from "../ui";
 import { Logo } from "../App";
 
 const Frame = ({ children }: { children: ReactNode }) => (
-  <div className="gate"><div><Logo /><p className="big2">Office Wi-Fi, under your control.</p><span className="s" style={{ color: "#cdd3f7" }}>Sign-ins are recorded.</span></div><div>{children}</div></div>
+  <div className="gate"><div><Logo /><p className="big2">Office Wi-Fi, under your control.</p><span className="s" style={{ color: "var(--sm)" }}>Sign-ins are recorded.</span></div><div>{children}</div></div>
 );
 
 function SignIn({ done }: { done: () => void }) {

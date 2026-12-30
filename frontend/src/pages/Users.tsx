@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { del, download, post, put, type Device, type User, type UserDetail } from "../api";
-import { Bars, DrawerHead, Field, Load, Secret, Table, Tag, Who, day, size, useData, useLate, useSave, useShell, when, PasswordField } from "../ui";
+import { del, download, post, put, type Device, type Session, type User, type UserDetail } from "../api";
+import { Bars, DrawerHead, Empty, Field, Load, Secret, Table, Tag, Who, day, getLayout, since, size, useData, useLate, useSave, useShell, useWide, when, PasswordField } from "../ui";
 
 const SIZE = 50;
 
@@ -36,27 +36,42 @@ function Renew({ u }: { u: User }) {
       <div className="ft"><button className="btn p" disabled={busy}>Renew</button><button type="button" className="btn" onClick={() => drawer(null)}>Cancel</button></div></form></>;
 }
 
-const StatusPick = ({ u, pick }: { u: User; pick: (u: User) => void }) => (
-  <select className={`tag ${{ active: "ok", blocked: "no", expired: "wa" }[u.status]}`} aria-label={`Status of ${u.full_name}`} value={u.status} onChange={() => pick(u)}>
-    {(u.status === "expired" ? ["expired", "active"] : ["active", "blocked"]).map((o) => <option key={o} value={o}>{o[0].toUpperCase() + o.slice(1)}</option>)}</select>
-);
+const STATUS = [["", "All"], ["online", "Online"], ["offline", "Offline"], ["blocked", "Blocked"], ["expired", "Expired"]];
+interface Counts { total: number; status: Record<string, number>; departments: { name: string; count: number }[] }
+const Shown = ({ u }: { u: User }) => <Tag s={u.status !== "active" ? u.status : u.online ? "online" : "offline"} />;
 
 export function Users() {
-  const [q, setQ] = useState(""), [st, setSt] = useState(""), [page, setPage] = useState(1), late = useLate(q);
-  const { can, drawer, version } = useShell(), pick = useStatus();
-  const d = useData<{ total: number; items: User[] }>(`/users?${new URLSearchParams({ q: late, status: st, page: String(page), size: String(SIZE) })}`, 60_000);
-  useEffect(() => { if (version) void d.reload(); }, [version]);
-  const pass = can("users.password");
-  return <div className="w"><div className="bar"><Search v={q} set={(s) => { setQ(s); setPage(1); }} label="Search name, MAC, department or team" />
-    <select className="in" aria-label="Status" value={st} onChange={(e) => { setSt(e.target.value); setPage(1); }}><option value="">All statuses</option><option value="active">Active</option><option value="blocked">Blocked</option><option value="expired">Expired</option></select>
-    {can("reports.export") && <button className="btn" onClick={() => drawer(<Excel />)}>{can("users.import") ? "Import / Export Excel" : "Export to Excel"}</button>}</div>
-    <Load q={d}>{(x) => <><Table head={["Full name", "Team", "Department", "MAC address", "Used today", "Status", ...(pass ? ["Password"] : []), ""]}
-      empty={late || st ? "Nothing matches. Clear the search or change the filter." : "No users yet. Add the first one, or import a list from Excel."}
-      rows={x.items.map((u) => ({ key: u.id, cells: [<Who name={u.full_name} sub={u.username} onClick={() => drawer(<Details id={u.id} />)} />, u.team || "Not set", u.department,
+  const [q, setQ] = useState(() => { try { return decodeURIComponent(location.hash.split("/").slice(1).join("/")); } catch { return ""; } });
+  const [st, setSt] = useState(""), [dep, setDep] = useState(""), [page, setPage] = useState(1), [sel, setSel] = useState<number | null>(null), late = useLate(q);
+  const { can, drawer, version } = useShell(), table = getLayout() === "table", wide = useWide(1100), roomy = useWide(1500);
+  const d = useData<{ total: number; items: User[] }>(`/users?${new URLSearchParams({ q: late, status: st, department: dep, page: String(page), size: String(SIZE) })}`, 60_000);
+  const n = useData<Counts>("/users/counts", 60_000);
+  useEffect(() => { if (version) { void d.reload(); void n.reload(); } }, [version]);
+  const pass = can("users.password"), side = table && wide, split = !table && wide;
+  const filter = (set: (v: string) => void) => (v: string) => { set(v); setPage(1); };
+  const empty = late || st || dep ? "Nothing matches. Clear the search or change the filter." : "No users yet. Add the first one, or import a list from Excel.";
+  const open = (u: User) => split ? setSel(u.id) : drawer(<Details id={u.id} />);
+  const count = (id: string) => (id ? n.data?.status[id] : n.data?.total) ?? "";
+  const bar = <div className="bar"><Search v={q} set={filter(setQ)} label="Search name, MAC, department or team" />
+    {!side && <><select className="in" aria-label="Status" value={st} onChange={(e) => filter(setSt)(e.target.value)}>{STATUS.map(([v, t]) => <option key={v} value={v}>{v ? t : "All statuses"}</option>)}</select>
+      <select className="in" aria-label="Department" value={dep} onChange={(e) => filter(setDep)(e.target.value)}><option value="">All departments</option>{n.data?.departments.map((x) => <option key={x.name}>{x.name}</option>)}</select></>}
+    {can("reports.export") && <button className="btn" onClick={() => drawer(<Excel />)}>{can("users.import") ? "Import / Export Excel" : "Export to Excel"}</button>}</div>;
+  if (table) return <div className={side ? "w fl" : "w"}>
+    {side && <div className="fs" role="group" aria-label="Filters"><h3>Status</h3>{STATUS.map(([v, t]) => <button key={v} aria-pressed={st === v} onClick={() => filter(setSt)(v)}><span>{t}</span>{count(v)}</button>)}
+      <h3>Department</h3>{n.data?.departments.map((x) => <button key={x.name} aria-pressed={dep === x.name} onClick={() => filter(setDep)(dep === x.name ? "" : x.name)}><span>{x.name}</span>{x.count}</button>)}</div>}
+    <div>{bar}<Load q={d}>{(x) => <><div className="tight"><Table head={["Full name", "Team", "Department", "MAC address", "Used today", "Status", ...(pass ? ["Password"] : []), ...(roomy ? ["Expiry"] : []), ""]} empty={empty}
+      rows={x.items.map((u) => ({ key: u.id, cells: [<button className="lk" onClick={() => open(u)}><b>{u.full_name}</b><small className="s" style={{ display: "block" }}>{u.username}</small></button>, u.team || "Not set", u.department,
         <span className="mac">{u.devices[0]?.mac ?? "None"}{u.devices.length > 1 && ` +${u.devices.length - 1}`}</span>, <span className="mac">{size(u.used_today)}</span>,
-        can("users.block") ? <StatusPick u={u} pick={pick} /> : <Tag s={u.status} />, ...(pass ? [<Secret id={u.id} name={u.full_name} />] : []),
-        <button className="btn" onClick={() => drawer(<Details id={u.id} />)}>{can("users.edit") ? "Manage" : "View"}</button>] }))} />
-      <Pager page={page} total={x.total} set={setPage} /></>}</Load></div>;
+        <Shown u={u} />, ...(pass ? [<Secret id={u.id} name={u.full_name} />] : []), ...(roomy ? [<span className="mac">{u.expires_on ? day(u.expires_on) : "None"}</span>] : []),
+        <button className="btn" onClick={() => open(u)}>{can("users.edit") ? "Manage" : "View"}</button>] }))} /></div>
+      <Pager page={page} total={x.total} set={setPage} /></>}</Load></div></div>;
+  return <div className="w">{bar}<Load q={d}>{(x) => {
+    if (!x.items.length) return <Empty>{empty}</Empty>;
+    const on = x.items.find((u) => u.id === sel) ?? x.items[0];
+    return <div className={split ? "sp" : ""}><div className="ls"><div>{x.items.map((u) => <button key={u.id} aria-current={split && u.id === on.id ? true : undefined} onClick={() => open(u)}>
+      <Who name={u.full_name} sub={[u.department, u.team].filter(Boolean).join(", ")} /><Shown u={u} /></button>)}</div><Pager page={page} total={x.total} set={setPage} /></div>
+      {split && <section className="pn" aria-label="Details"><Details key={on.id} id={on.id} pane /></section>}</div>;
+  }}</Load></div>;
 }
 
 const macHint = (v: string) => {
@@ -78,18 +93,23 @@ function DeviceForm({ d, owner }: { d?: Device; owner: User }) {
       <div className="ft"><button className="btn p" disabled={busy}>Save</button><button type="button" className="btn" onClick={() => drawer(<Details id={owner.id} />)}>Cancel</button></div></form></>;
 }
 
-export function Details({ id }: { id: number }) {
+/** Everything about one user, in the side drawer or, with `pane`, beside the list. */
+export function Details({ id, pane }: { id: number; pane?: boolean }) {
   const { can, drawer, ask, toast, refresh, version } = useShell(), pick = useStatus();
-  const d = useData<UserDetail>(`/users/${id}`);
-  useEffect(() => { if (version) void d.reload(); }, [version]);
+  const d = useData<UserDetail>(`/users/${id}`, 60_000), live = useData<{ items: Session[] }>(can("sessions.view") ? "/sessions" : null, 30_000);
+  useEffect(() => { if (version) { void d.reload(); void live.reload(); } }, [version]);
+  const mine = live.data?.items.filter((s) => s.user_id === id) ?? [];
+  const drop = (name: string) => ask({ title: `Disconnect ${name}?`, text: "Their Wi-Fi stops now. They can connect again unless you block the account.", button: "Disconnect", run: async () => { for (const s of mine) await post(`/sessions/${s.id}/disconnect`); refresh(); toast(`${name} disconnected`); } });
   const act = (p: Promise<{ warning?: string }>, ok: string) => p.then((r) => { refresh(); toast(r.warning || ok); });
   const block = (x: Device) => act(post<{ warning?: string }>(`/devices/${x.id}/block`, { blocked: !x.blocked }), x.blocked ? "Device allowed" : "Device blocked");
-  return <Load q={d}>{(u) => <><DrawerHead><Who name={u.full_name} sub={u.username} /></DrawerHead>
+  return <Load q={d}>{(u) => <>{pane ? <div className="ph"><Who name={u.full_name} sub={u.username} /></div> : <DrawerHead><Who name={u.full_name} sub={u.username} /></DrawerHead>}
     <Tag s={u.status} /> <Tag s={u.online ? "online" : "offline"} />
+    <div className="nu"><div><b>{mine[0] ? since(mine[0].started_at) : "Offline"}</b><span>{mine[0] ? "Connected now" : "Not on Wi-Fi"}</span></div><div><b>{size(u.used_today)}</b><span>Used today</span></div><div><b>{size(u.history.reduce((a, h) => a + h.bytes, 0))}</b><span>Last 7 days</span></div></div>
     <dl>{can("users.password") && <><dt>Password</dt><dd><Secret id={u.id} name={u.full_name} /></dd></>}
       <dt>Team</dt><dd>{u.team || "Not set"}</dd><dt>Department</dt><dd>{u.department}</dd><dt>Description</dt><dd>{u.description || "None"}</dd>
       <dt>Starts</dt><dd>{u.starts_on ? day(u.starts_on) : "Now"}</dd><dt>Expiry</dt><dd>{u.expires_on ? day(u.expires_on) : "None"}</dd></dl>
     <div className="ft" style={{ marginTop: 0 }}>{can("users.edit") && <button className="btn p" onClick={() => drawer(<UserForm u={u} />)}>Edit user</button>}
+      {can("sessions.disconnect") && mine.length > 0 && <button className="btn" onClick={() => drop(u.full_name)}>Disconnect</button>}
       {can("users.block") && <button className={`btn ${u.status === "active" ? "d" : ""}`} onClick={() => pick(u)}>{u.status === "active" ? "Block user" : u.status === "expired" ? "Renew" : "Make active"}</button>}</div>
     <h2 style={{ margin: "28px 0 4px" }}>Devices</h2>
     {u.devices.map((v) => <div className="li" key={v.id}><div><b className="mac">{v.mac}</b><small>{v.label || "Not named"}, last seen {when(v.last_seen_at).toLowerCase()}</small></div>

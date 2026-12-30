@@ -459,3 +459,17 @@ def test_certificate_warning_and_renewal(db, tmp_path, monkeypatch):
     make("renew")
     assert (tmp_path / "wifi-ca.pem").read_bytes() == ca and (tmp_path / "wifi-server.pem").read_bytes() != old
     subprocess.run(["openssl", "verify", "-CAfile", tmp_path / "wifi-ca.pem", tmp_path / "wifi-server.pem"], check=True)
+
+
+def test_user_filters_and_counts(db, make):
+    a, b = make(), make("vikas.yadav", "A4:5E:60:12:8B:40", status="blocked")
+    c = make("ritu.das", "A4:5E:60:12:8B:41", expires_at=utcnow() - timedelta(days=1))
+    c.department = "Design"
+    db.commit()
+    ro = sign_in(db, "readonly")
+    get = lambda **q: {u["username"] for u in ro.get(f"{V}/users", params=q).json()["items"]}
+    n = ro.get(f"{V}/users/counts").json()
+    assert n["total"] == 3 and n["status"] == {"online": 0, "offline": 1, "blocked": 1, "expired": 1}
+    assert get(status="offline") == {a.username} and get(status="online") == set()
+    assert get(status="blocked") == {b.username} and get(department="Design") == {c.username}
+    assert {"name": "Design", "count": 1} in n["departments"]

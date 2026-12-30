@@ -94,6 +94,11 @@ On 2026-12-30 the owner turned off the automatic nightly backup, and had backups
 out of the panel. The same day the owner had the recovery file (`deploy/recover.sh`)
 removed. Only an upgrade that changes the database still keeps a copy first.
 
+Panel design (the owner, 2026-12-30): dark menu in three groups with orange as the only
+accent. The Users page has two layouts, a list with details (default) and a table with
+filters. Each browser keeps its own choice, made on the Settings page. No day and night
+switch: the panel follows the computer's own light or dark setting.
+
 No command to reset a forgotten Admin password (the owner, 2026-12-30): another Admin
 changes it on the Staff page, or `create-admin` on the server makes a new Admin.
 
