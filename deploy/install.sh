@@ -18,7 +18,7 @@ fi
 export DEBIAN_FRONTEND=noninteractive
 
 pk=(python3-venv openssl rsync git)
-[[ $role == main ]] && pk+=(postgresql apache2 gnupg fonts-dejavu-core fonts-noto-core)
+[[ $role == main ]] && pk+=(postgresql apache2 fonts-dejavu-core fonts-noto-core)
 apt-get update -q; apt-get install -y -q "${pk[@]}"
 
 id wifi-manager &>/dev/null || useradd --system --home /var/lib/wifi-manager --shell /usr/sbin/nologin wifi-manager
@@ -48,7 +48,6 @@ if [[ ! -e $etc/env ]]; then
 	umask 027
 	sed -e "s|CHANGE_ME|$db|" -e "s|^DATA_KEY=.*|DATA_KEY=$(openssl rand -base64 32)|" \
 		-e "s|^RADIUS_STATUS_SECRET=.*|RADIUS_STATUS_SECRET=$(openssl rand -hex 16)|" \
-		-e "s|^BACKUP_PASSPHRASE=.*|BACKUP_PASSPHRASE=$(openssl rand -hex 24)|" \
 		-e 's|^RADIUS_SERVERS=.*|RADIUS_SERVERS="RADIUS server 1=127.0.0.1:1812"|' \
 		"$app/backend/.env.example" > "$etc/env"
 	umask 022
@@ -64,23 +63,7 @@ if [[ $role == main ]]; then
 	[[ $(sql -c "select 1 from pg_roles where rolname='wifi'") ]] || sql <<< "CREATE ROLE wifi LOGIN CREATEDB PASSWORD '$db'"
 	[[ $(sql -c "select 1 from pg_database where datname='wifi'") ]] || sql -c "CREATE DATABASE wifi OWNER wifi"
 	cd "$app/backend"
-	at=$("$app/venv/bin/alembic" current 2>/dev/null || true)
-	if [[ $at && $at != *head* ]]; then  # the database is about to change, so keep a checked copy first
-		keep=/var/lib/wifi-manager/backups
-		install -d -m 700 -o wifi-manager -g wifi-manager /var/lib/wifi-manager "$keep"
-		if ! runuser -u wifi-manager -- "$app/venv/bin/python" -m app.cli backup; then
-			# The reason is on the screen. Make a plain copy with PostgreSQL's own tool, which only root can read.
-			f=$keep/before-upgrade-$(date +%Y%m%d-%H%M%S).dump
-			if (umask 077; cd / && runuser -u postgres -- pg_dump -Fc wifi > "$f") && pg_restore --list "$f" | grep 'TABLE DATA public users ' >/dev/null; then
-				echo "The first way of making a backup failed, so a plain copy was made instead: $f"
-			else
-				rm -f "$f"; df -h "$keep"
-				echo "The backup before the upgrade failed, so the database was not changed. The reason is in the lines above."
-				exit 1
-			fi
-		fi
-		echo "Backup made before the upgrade: $keep"
-	fi
+	# No copy is made first (the owner's choice). A change that fails is undone by PostgreSQL itself.
 	"$app/venv/bin/alembic" upgrade head
 	cd "$src"
 	if [[ ! -e $etc/tls/panel.pem ]]; then

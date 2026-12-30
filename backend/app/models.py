@@ -187,17 +187,6 @@ class ServiceStatus(Base):
         return self.status if self.checked_at > datetime.now(timezone.utc) - timedelta(minutes=5) else "unknown"
 
 
-class Backup(Base):
-    __tablename__ = "backups"
-    id: Mapped[int] = mapped_column(primary_key=True)
-    at: Mapped[datetime] = mapped_column(TS, server_default=func.now())
-    file: Mapped[str] = mapped_column(String(200), default="")
-    size: Mapped[int] = mapped_column(BigInteger, default=0)
-    ok: Mapped[bool] = mapped_column(Boolean, default=False)
-    verified: Mapped[bool] = mapped_column(Boolean, default=False)
-    detail: Mapped[str] = mapped_column(String(300), default="")
-
-
 class HelpNote(Base):
     """A help desk note: a problem and what to do about it."""
     __tablename__ = "help_notes"

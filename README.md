@@ -13,7 +13,7 @@ Wi-Fi to it before the lab checklist in `deploy/README.md` passes.
 
 | Folder | What it holds |
 |---|---|
-| `backend/` | Python: panel API, our own RADIUS server, alerts, reports, backups |
+| `backend/` | Python: panel API, our own RADIUS server, alerts, reports |
 | `frontend/` | Admin panel and the user's own page |
 | `deploy/` | Install script, Apache2 and service files. **Setup guide: `deploy/README.md`** |
 | `docs/decisions.md` | What has been decided, what is tested and what is open |

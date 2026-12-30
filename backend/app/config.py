@@ -44,9 +44,6 @@ class Settings(BaseSettings):
     reauth_hours: int = 12
     spool_dir: str = "/var/lib/wifi-manager/spool"
 
-    backup_dir: str = "/var/lib/wifi-manager/backups"
-    backup_passphrase: str = ""
-    backup_keep: int = 14
     usage_keep_days: int = 180
 
     @field_validator("data_key")

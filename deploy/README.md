@@ -27,7 +27,7 @@ An update never touches these:
 | Place | Holds |
 |---|---|
 | `/opt/wifi-manager/config` | Settings, keys and certificates. Secret, and ignored by git |
-| `/var/lib/wifi-manager` | Backups, and events waiting for the database |
+| `/var/lib/wifi-manager` | Events waiting for the database |
 | PostgreSQL | Users, devices, sessions and logs |
 | `/etc/apache2/sites-available/wifi-manager.conf` | Panel's web address and allowed networks |
 | `/etc/systemd/system/wifi-manager.service` | How Ubuntu starts the software |
@@ -176,18 +176,11 @@ during that time.
 
 - **Never delete `/opt/wifi-manager`** to install again: the keys in `config` go with
   it, and without them saved Wi-Fi passwords cannot be read.
-- **Upgrade:** `sudo /opt/wifi-manager/deploy/update.sh`. If the
-  database has to change, a checked backup is made first. A read-only
+- **Upgrade:** `sudo /opt/wifi-manager/deploy/update.sh`. A read-only
   deploy key (GitHub: repository Settings, Deploy keys) lets the server pull while
   the repository stays private.
-- **Backups:** none is made automatically (the owner's choice, 2026-12-30), and the
-  panel does not show them. Only an upgrade that changes the database keeps an
-  encrypted, checked copy first, in `/var/lib/wifi-manager/backups` (the last 14).
-  It opens only with this server's own settings file. To go back to one, stop
-  `wifi-manager`, run `app.cli restore FILE --into wifi`
-  like `create-admin` above, and start it again. If that way of making a copy fails,
-  the upgrade makes a plain one, `before-upgrade-*.dump`, which only root can read
-  and PostgreSQL's own `pg_restore` opens.
+- **Backups:** the software makes none, not even before an upgrade (the owner's choice,
+  2026-12-30). If the server's disk is lost, a new server starts empty.
 - **Admin lost the phone and recovery codes:** `app.cli reset-2fa USERNAME`, run
   like `create-admin` above.
 - **Renew the Wi-Fi certificate:** it lasts a little over two years, and the panel

@@ -9,7 +9,7 @@ URL = os.environ.get("TEST_DATABASE_URL", "postgresql+psycopg://wifi:devonly@127
 assert URL.rsplit("/", 1)[1].split("?")[0].endswith("_test"), "The test database name must end in _test"
 os.environ |= {"DATABASE_URL": URL, "DATA_KEY": base64.b64encode(b"k" * 32).decode(), "COOKIE_SECURE": "false",
                "RADIUS_READ_DATABASE_URL": "",
-               "BACKUP_PASSPHRASE": "test-pass", "ORG_TIMEZONE": "Asia/Kolkata"}
+               "ORG_TIMEZONE": "Asia/Kolkata"}
 
 import pyotp  # noqa: E402
 from alembic import command  # noqa: E402
@@ -33,7 +33,6 @@ MAC1, MAC2, MAC3 = "3C:22:FB:C0:C1:8A", "A4:5E:60:0D:AF:77", "DC:A6:32:93:E9:E8"
 @pytest.fixture(scope="session", autouse=True)
 def schema(tmp_path_factory):
     settings().spool_dir = str(tmp_path_factory.mktemp("spool"))
-    settings().backup_dir = str(tmp_path_factory.mktemp("backups"))
     with engine().begin() as c:
         c.execute(text("DROP SCHEMA public CASCADE"))
         c.execute(text("CREATE SCHEMA public"))

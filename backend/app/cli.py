@@ -2,13 +2,11 @@
 import argparse
 import getpass
 import sys
-from pathlib import Path
 
-from sqlalchemy import make_url, select, text
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import audit, backup
-from .config import settings
+from . import audit
 from .db import engine
 from .models import Staff
 from .security import hash_password
@@ -41,22 +39,6 @@ def reset_2fa(a) -> None:
     print("2FA is off for this account. It must be set up again at the next sign-in.")
 
 
-def restore(a) -> None:
-    db = make_url(settings().database_url).database
-    if a.into == db and input(f'This replaces everything in "{db}". Type the database name to go on: ') != db:
-        sys.exit("Nothing was changed")
-    if a.into == db:
-        with engine().connect().execution_options(isolation_level="AUTOCOMMIT") as c:
-            c.execute(text("DROP SCHEMA public CASCADE"))
-            c.execute(text("CREATE SCHEMA public"))
-    backup.restore(Path(a.file), a.into)
-    print("Restored into", a.into)
-
-
-def check_backup(a) -> None:
-    print(f"The backup is good: {backup.verify(Path(a.file))} users")
-
-
 def main() -> None:
     p = argparse.ArgumentParser(prog="app.cli")
     s = p.add_subparsers(required=True)
@@ -67,15 +49,6 @@ def main() -> None:
     c = s.add_parser("reset-2fa")
     c.add_argument("username")
     c.set_defaults(fn=reset_2fa)
-    c = s.add_parser("backup")
-    c.set_defaults(fn=lambda a: sys.exit(0 if backup.run() else 1))
-    c = s.add_parser("check-backup")
-    c.add_argument("file")
-    c.set_defaults(fn=check_backup)
-    c = s.add_parser("restore")
-    c.add_argument("file")
-    c.add_argument("--into", required=True, help="database to restore into")
-    c.set_defaults(fn=restore)
     a = p.parse_args()
     a.fn(a)
 

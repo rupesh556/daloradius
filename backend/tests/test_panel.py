@@ -7,11 +7,11 @@ from pathlib import Path
 import pyotp
 import pytest
 from fastapi.testclient import TestClient
-from openpyxl import Workbook, load_workbook
+from openpyxl import load_workbook
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 
-from app import backup, deps
+from app import deps
 from app.config import settings
 from app.main import app
 from app.models import AuditLog, LoginEvent, UsageDaily, User
@@ -306,19 +306,6 @@ def test_user_sees_only_self(db, make):
     assert c.get(f"{V}/me").status_code == 401
 
 
-def test_backup_restores(db, make):
-    make()
-    from app.models import Backup
-    backup.run()
-    b = db.scalar(select(Backup))
-    assert b.verified, b.detail
-    assert "1 users" in b.detail
-    from pathlib import Path
-    from app.config import settings
-    raw = next(Path(settings().backup_dir).glob("*.gpg")).read_bytes()
-    assert b"rahul" not in raw and b"PGDMP" not in raw
-
-
 def test_vouchers(admin, db):
     v = admin.post(f"{V}/vouchers", json={"count": 3, "valid_minutes": 120, "guest_name": "Visitor"}).json()
     assert len({x["username"] for x in v}) == 3 and v[0]["status"] == "unused"
@@ -420,26 +407,6 @@ def test_old_health_is_not_shown_as_healthy(db, admin):
     db.query(ServiceStatus).update({"checked_at": utcnow() - timedelta(hours=1)})
     db.commit()
     assert set(names().values()) == {"unknown"}
-
-
-def test_no_automatic_backup(db, monkeypatch):
-    """The owner turned the nightly backup off: the worker never makes one, and System health does not show it."""
-    from app import worker
-    from app.models import Backup, ServiceStatus
-
-    def stop(_):
-        raise KeyboardInterrupt
-    monkeypatch.setattr(worker.time, "sleep", stop)
-    with pytest.raises(KeyboardInterrupt):
-        worker.main()
-    assert db.scalar(select(Backup)) is None
-    assert db.get(ServiceStatus, "Database") and not db.get(ServiceStatus, "Backup")
-
-
-def test_failed_backup_leaves_no_half_file(db, monkeypatch, tmp_path):
-    monkeypatch.setattr(settings(), "backup_dir", str(tmp_path))
-    monkeypatch.setattr(backup, "dump", lambda p: (p.write_bytes(b"half"), 1 / 0))
-    assert backup.run() is False and not list(tmp_path.iterdir())
 
 
 def test_certificate_warning_and_renewal(db, tmp_path, monkeypatch):

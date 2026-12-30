@@ -110,7 +110,7 @@ approvals. "Tested" means on a development machine, not on the office network.
 
 On 2026-12-30 the owner turned off the automatic nightly backup, and had backups taken
 out of the panel. The same day the owner had the recovery file (`deploy/recover.sh`)
-removed. Only an upgrade that changes the database still keeps a copy first.
+removed, and then the copy that an upgrade made first. The software makes no backups.
 
 Panel design (the owner, 2026-12-30): dark menu in three groups with orange as the only
 accent. The Users page has two layouts, a list with details (default) and a table with
